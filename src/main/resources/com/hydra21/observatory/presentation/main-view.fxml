@@ -5,6 +5,9 @@
 <?import javafx.scene.chart.NumberAxis?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.MenuButton?>
+<?import javafx.scene.control.MenuItem?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.Separator?>
 <?import javafx.scene.layout.BorderPane?>
@@ -43,7 +46,29 @@
                 <Button fx:id="openAnalysisButton"
                         text="Abrir análise (analysis/1)"
                         onAction="#handleOpenAnalysisPackage"
-                        styleClass="primary-button"/>
+                        styleClass="secondary-button"/>
+
+                <MenuButton fx:id="importCatalogMenuButton"
+                            text="Importar ao catálogo"
+                            styleClass="primary-button">
+                    <items>
+                        <MenuItem text="Importar pacote analysis/1..." onAction="#handleImportAnalysisToCatalog"/>
+                        <MenuItem text="Importar espectro spectrum/v1..." onAction="#handleImportSpectrumToCatalog"/>
+                    </items>
+                </MenuButton>
+            </HBox>
+
+            <HBox fx:id="infoBanner"
+                  alignment="CENTER_LEFT"
+                  spacing="10"
+                  managed="false"
+                  visible="false"
+                  styleClass="info-banner">
+                <padding>
+                    <Insets top="8" right="20" bottom="8" left="20"/>
+                </padding>
+                <Label text="CATÁLOGO" styleClass="info-tag"/>
+                <Label fx:id="infoMessageLabel" wrapText="true" styleClass="info-message" HBox.hgrow="ALWAYS"/>
             </HBox>
 
             <HBox fx:id="errorBanner"
@@ -60,6 +85,20 @@
             </HBox>
         </VBox>
     </top>
+
+    <left>
+        <VBox spacing="10" prefWidth="265" styleClass="catalog-panel">
+            <padding>
+                <Insets top="16" right="12" bottom="16" left="14"/>
+            </padding>
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="CATÁLOGO LOCAL" styleClass="section-header"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Label fx:id="catalogCountLabel" text="0" styleClass="catalog-count"/>
+            </HBox>
+            <ListView fx:id="catalogListView" VBox.vgrow="ALWAYS" styleClass="catalog-list"/>
+        </VBox>
+    </left>
 
     <center>
         <StackPane styleClass="chart-container">

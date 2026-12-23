@@ -44,8 +44,9 @@ O sistema adota separação estrita em quatro camadas, com dependências apontan
   - Portas `SpectrumRepository` e `AnalysisPackageRepository`.
   - Casos de uso `LoadSpectrumUseCase` (`spectrum/v1`) e `LoadAnalysisPackageUseCase` (`analysis/1`), além da união discriminada `LoadedDataset`.
 - **`infrastructure`**:
-  - `JsonSpectrumRepository`: leitura local de `spectrum/v1` via Jackson (`ACCEPT_FLOAT_AS_INT = false`).
+  - `JsonSpectrumRepository`: leitura local de `spectrum/v1` via Jackson (`ACCEPT_FLOAT_AS_INT = false`) com suporte a `loadWithRawBytes`.
   - `AnalysisPackageReader` e `SpectrumCsvParser`: leitura segura de pacotes `analysis/1` com proteção contra *path traversal* e symlinks, rejeição de `.ops`/arquivos parciais, limites explícitos de leitura, cálculo de `SHA-256` e `byte_count` sobre os bytes originais em memória e parsing a partir do mesmo buffer validado.
+  - `SqliteConnectionFactory`, `SqliteSchemaMigrator`, `SqliteCatalogRepository`, `LocalArtifactStore` e `ObservatoryStorageConfig`: catálogo persistente em SQLite (`PRAGMA foreign_keys = ON`, WAL, migração `V001`), armazenamento seguro de artefatos com staging e recuperação na inicialização (ver [ADR-0006](adr/ADR-0006-catalogo-persistente-sqlite-e-recuperacao.md)).
 - **`presentation`**:
   - `ObservatoryApp` + `main-view.fxml` + `observatory.css`: estrutura declarativa e estilização separadas do controlador.
   - `MainController`: disponibiliza ações explícitas **"Abrir espectro"** (`spectrum/v1`) e **"Abrir análise (analysis/1)"**, executa leitura/validação em `javafx.concurrent.Task` fora da JavaFX Application Thread com controle monotônico `activeRequestId` e cancelamento de tarefa obsoleta, limpa integralmente a tela em caso de erro e plota apenas segmentos válidos (`is_valid == true`) em `analysis/1`.

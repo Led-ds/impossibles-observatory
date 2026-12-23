@@ -1,9 +1,11 @@
 package com.hydra21.observatory.presentation;
 
+import com.hydra21.observatory.application.CatalogService;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
 import com.hydra21.observatory.application.LoadedDataset;
 import com.hydra21.observatory.domain.AnalysisPackage;
+import com.hydra21.observatory.domain.CatalogModels;
 import com.hydra21.observatory.domain.FrequencyAxisKind;
 import com.hydra21.observatory.domain.OperationalStatus;
 import com.hydra21.observatory.domain.ScientificOutcome;
@@ -16,6 +18,9 @@ import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
+import javafx.scene.control.MenuButton;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
@@ -62,16 +67,31 @@ public class MainController {
     private Button openAnalysisButton;
 
     @FXML
+    private MenuButton importCatalogMenuButton;
+
+    @FXML
     private Label sourceBadgeLabel;
 
     @FXML
     private Label statusLabel;
 
     @FXML
+    private HBox infoBanner;
+
+    @FXML
+    private Label infoMessageLabel;
+
+    @FXML
     private HBox errorBanner;
 
     @FXML
     private Label errorMessageLabel;
+
+    @FXML
+    private Label catalogCountLabel;
+
+    @FXML
+    private ListView<CatalogModels.CatalogAnalysisEntry> catalogListView;
 
     @FXML
     private LineChart<Number, Number> spectrumChart;
@@ -138,6 +158,8 @@ public class MainController {
 
     private LoadSpectrumUseCase loadSpectrumUseCase;
     private LoadAnalysisPackageUseCase loadAnalysisPackageUseCase;
+    private CatalogService catalogService;
+    private boolean updatingCatalogSelection = false;
 
     // Executor dedicado em thread daemon para I/O, cálculo SHA-256 e validação sem travar a UI.
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(runnable -> {
@@ -162,6 +184,10 @@ public class MainController {
                 loadAnalysisPackageUseCase,
                 "loadAnalysisPackageUseCase não pode ser nulo"
         );
+    }
+
+    public void setCatalogService(CatalogService catalogService) {
+        this.catalogService = Objects.requireNonNull(catalogService, "catalogService não pode ser nulo");
     }
 
     /**
@@ -212,8 +238,35 @@ public class MainController {
             lastDirectory = defaultFixturesDir;
         }
 
-        clearDisplayedDataset("Pronto. Selecione um espectro spectrum/v1 ou um pacote analysis/1.");
+        configureCatalogListView();
+        clearDisplayedDataset("Pronto. Selecione um espectro spectrum/v1, pacote analysis/1 ou item do catálogo.");
+        hideInfo();
         hideError();
+    }
+
+    private void configureCatalogListView() {
+        catalogListView.setPlaceholder(new Label("Nenhuma análise catalogada."));
+        catalogListView.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(CatalogModels.CatalogAnalysisEntry item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    String statusLine = item.operationalStatus().isPresent()
+                            ? item.operationalStatus().get().contractValue() + " / " + item.scientificOutcome().contractValue()
+                            : item.scientificOutcome().contractValue();
+                    setText(item.sessionId() + "\n"
+                            + item.analysisId() + " (" + item.contractVersion() + ")\n"
+                            + item.scientificOrigin().displayLabel() + " · " + statusLine);
+                }
+            }
+        });
+        catalogListView.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (!updatingCatalogSelection && newVal != null && catalogService != null) {
+                openCatalogedAnalysisAsync(newVal.analysisId());
+            }
+        });
     }
 
     @FXML
@@ -244,6 +297,34 @@ public class MainController {
             lastDirectory = path.getParent();
         }
         loadAnalysisPackageAsync(path);
+    }
+
+    @FXML
+    private void handleImportAnalysisToCatalog() {
+        Window window = importCatalogMenuButton.getScene() != null ? importCatalogMenuButton.getScene().getWindow() : null;
+        Optional<Path> selectedPath = analysisDirectoryPrompt.apply(window);
+        if (selectedPath == null || selectedPath.isEmpty()) {
+            return;
+        }
+        Path path = selectedPath.get();
+        if (path.getParent() != null) {
+            lastDirectory = path.getParent();
+        }
+        importAnalysisToCatalogAsync(path);
+    }
+
+    @FXML
+    private void handleImportSpectrumToCatalog() {
+        Window window = importCatalogMenuButton.getScene() != null ? importCatalogMenuButton.getScene().getWindow() : null;
+        Optional<Path> selectedPath = filePrompt.apply(window);
+        if (selectedPath == null || selectedPath.isEmpty()) {
+            return;
+        }
+        Path path = selectedPath.get();
+        if (path.getParent() != null) {
+            lastDirectory = path.getParent();
+        }
+        importSpectrumToCatalogAsync(path);
     }
 
     private Optional<Path> showNativeFileChooser(Window window) {
@@ -294,6 +375,133 @@ public class MainController {
                 packagePath,
                 () -> new LoadedDataset.AnalysisV1(loadAnalysisPackageUseCase.execute(packagePath), packagePath)
         );
+    }
+
+    /**
+     * Atualiza a listagem lateral do catálogo em segundo plano.
+     */
+    public void refreshCatalogAsync() {
+        if (catalogService == null) {
+            return;
+        }
+        Task<List<CatalogModels.CatalogAnalysisEntry>> listTask = new Task<>() {
+            @Override
+            protected List<CatalogModels.CatalogAnalysisEntry> call() {
+                return catalogService.listCatalogedAnalyses();
+            }
+        };
+        listTask.setOnSucceeded(event -> updateCatalogList(listTask.getValue(), null));
+        listTask.setOnFailed(event -> {
+            Throwable err = listTask.getException();
+            showError("Erro ao consultar catálogo SQLite: " + (err != null ? err.getMessage() : "falha desconhecida"));
+        });
+        ioExecutor.submit(listTask);
+    }
+
+    /**
+     * Importa um pacote {@code analysis/1} ao catálogo SQLite fora da UI thread e reabre o resultado.
+     */
+    public void importAnalysisToCatalogAsync(Path packagePath) {
+        submitCatalogImport(packagePath, () -> catalogService.importAnalysisPackage(packagePath));
+    }
+
+    /**
+     * Importa um espectro {@code spectrum/v1} ao catálogo SQLite fora da UI thread e reabre o resultado.
+     */
+    public void importSpectrumToCatalogAsync(Path spectrumPath) {
+        submitCatalogImport(spectrumPath, () -> catalogService.importSpectrumV1(spectrumPath));
+    }
+
+    /**
+     * Reabre uma análise catalogada verificando integridade SHA-256 fora da UI thread.
+     */
+    public void openCatalogedAnalysisAsync(String analysisId) {
+        if (catalogService == null) {
+            throw new IllegalStateException("CatalogService não configurado no MainController.");
+        }
+        submitAsyncLoad(Path.of(analysisId), () -> catalogService.openCatalogedAnalysis(analysisId));
+    }
+
+    private void submitCatalogImport(Path targetPath, Callable<CatalogModels.ImportResult> importAction) {
+        if (catalogService == null) {
+            throw new IllegalStateException("CatalogService não configurado no MainController.");
+        }
+        if (activeTask != null && activeTask.isRunning()) {
+            activeTask.cancel(true);
+        }
+        final long requestId = ++activeRequestId;
+        String displayName = targetPath != null && targetPath.getFileName() != null
+                ? targetPath.getFileName().toString()
+                : String.valueOf(targetPath);
+
+        hideError();
+        hideInfo();
+        setActionsDisabled(true);
+        statusLabel.setText("Importando " + displayName + " ao catálogo...");
+
+        Task<CatalogImportUiPayload> importTask = new Task<>() {
+            @Override
+            protected CatalogImportUiPayload call() throws Exception {
+                CatalogModels.ImportResult result = importAction.call();
+                List<CatalogModels.CatalogAnalysisEntry> allEntries = catalogService.listCatalogedAnalyses();
+                LoadedDataset dataset = catalogService.openCatalogedAnalysis(result.entry().analysisId());
+                return new CatalogImportUiPayload(result, allEntries, dataset);
+            }
+        };
+
+        importTask.setOnSucceeded(event -> {
+            if (requestId != activeRequestId) {
+                return;
+            }
+            setActionsDisabled(false);
+            CatalogImportUiPayload payload = importTask.getValue();
+            updateCatalogList(payload.allEntries(), payload.result().entry().analysisId());
+            switch (payload.dataset()) {
+                case LoadedDataset.SpectrumV1 s -> renderSpectrumV1(s.spectrum(), s.sourcePath());
+                case LoadedDataset.AnalysisV1 a -> renderAnalysisV1(a.analysisPackage(), a.sourcePath());
+            }
+            showInfo(payload.result().message());
+        });
+
+        importTask.setOnFailed(event -> {
+            if (requestId != activeRequestId) {
+                return;
+            }
+            setActionsDisabled(false);
+            Throwable error = importTask.getException();
+            String message = (error != null && error.getMessage() != null && !error.getMessage().isBlank())
+                    ? error.getMessage()
+                    : "Falha ao importar para o catálogo.";
+            showError("Importação recusada para \"" + displayName + "\": " + message);
+            statusLabel.setText("Falha ao importar " + displayName + ".");
+        });
+
+        ioExecutor.submit(importTask);
+    }
+
+    private void updateCatalogList(List<CatalogModels.CatalogAnalysisEntry> entries, String selectAnalysisId) {
+        updatingCatalogSelection = true;
+        try {
+            catalogListView.getItems().setAll(entries);
+            catalogCountLabel.setText(String.valueOf(entries.size()));
+            if (selectAnalysisId != null) {
+                for (CatalogModels.CatalogAnalysisEntry entry : entries) {
+                    if (selectAnalysisId.equals(entry.analysisId())) {
+                        catalogListView.getSelectionModel().select(entry);
+                        break;
+                    }
+                }
+            }
+        } finally {
+            updatingCatalogSelection = false;
+        }
+    }
+
+    private record CatalogImportUiPayload(
+            CatalogModels.ImportResult result,
+            List<CatalogModels.CatalogAnalysisEntry> allEntries,
+            LoadedDataset dataset
+    ) {
     }
 
     private void submitAsyncLoad(Path targetPath, Callable<LoadedDataset> loaderAction) {
@@ -631,6 +839,9 @@ public class MainController {
     private void setActionsDisabled(boolean disabled) {
         openSpectrumButton.setDisable(disabled);
         openAnalysisButton.setDisable(disabled);
+        if (importCatalogMenuButton != null) {
+            importCatalogMenuButton.setDisable(disabled);
+        }
     }
 
     private void setStatusLabel(Label label, String text, String styleClass) {
@@ -657,7 +868,20 @@ public class MainController {
         };
     }
 
+    private void showInfo(String message) {
+        infoMessageLabel.setText(message);
+        infoBanner.setVisible(true);
+        infoBanner.setManaged(true);
+    }
+
+    private void hideInfo() {
+        infoMessageLabel.setText("");
+        infoBanner.setVisible(false);
+        infoBanner.setManaged(false);
+    }
+
     private void showError(String message) {
+        hideInfo();
         errorMessageLabel.setText(message);
         errorBanner.setVisible(true);
         errorBanner.setManaged(true);

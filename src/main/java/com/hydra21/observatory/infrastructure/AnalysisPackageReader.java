@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hydra21.observatory.application.AnalysisPackageRepository;
+import com.hydra21.observatory.application.CatalogService;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.domain.AnalysisPackage;
 import com.hydra21.observatory.domain.AnalysisPackageValidator;
@@ -43,7 +44,7 @@ import java.util.regex.Pattern;
  * </ul>
  * </p>
  */
-public class AnalysisPackageReader implements AnalysisPackageRepository {
+public class AnalysisPackageReader implements AnalysisPackageRepository, CatalogService.RawAnalysisLoader {
 
     public static final long DEFAULT_MAX_JSON_BYTES = 16L * 1024L * 1024L;
     public static final long DEFAULT_MAX_CSV_BYTES = 64L * 1024L * 1024L;
@@ -88,6 +89,28 @@ public class AnalysisPackageReader implements AnalysisPackageRepository {
 
     @Override
     public AnalysisPackage loadFromDirectory(Path packageDirectory) {
+        return loadWithRawBytes(packageDirectory).analysisPackage();
+    }
+
+    /**
+     * Carrega e valida um pacote {@code analysis/1} (aceitando diretório ou caminho para {@code analysis-manifest.json}),
+     * devolvendo também o mapa exato de bytes originais validados para preservação no catálogo.
+     */
+    @Override
+    public CatalogService.ValidatedAnalysisBytes loadWithRawBytes(Path selectedPath) {
+        if (selectedPath == null || !Files.exists(selectedPath)) {
+            throw new SpectrumException("Pacote de análise não encontrado: " + selectedPath);
+        }
+        if (Files.isSymbolicLink(selectedPath)) {
+            throw new SpectrumException("Links simbólicos não são aceitos como pacote de análise: " + selectedPath.getFileName());
+        }
+        Path packageDirectory = Files.isDirectory(selectedPath)
+                ? selectedPath
+                : (LoadAnalysisPackageUseCase.MANIFEST_FILE_NAME.equals(selectedPath.getFileName().toString())
+                && selectedPath.getParent() != null
+                ? selectedPath.getParent()
+                : selectedPath);
+
         validatePackageDirectorySafety(packageDirectory);
         Path realPackageDir = toRealPathChecked(packageDirectory, "diretório do pacote");
 
@@ -156,7 +179,7 @@ public class AnalysisPackageReader implements AnalysisPackageRepository {
         QualityReportDto qualityDto = parseJson(validatedBuffers.get(ARTIFACT_QUALITY_JSON), QualityReportDto.class, ARTIFACT_QUALITY_JSON);
         CandidatesReportDto candidatesDto = parseJson(validatedBuffers.get(ARTIFACT_CANDIDATES_JSON), CandidatesReportDto.class, ARTIFACT_CANDIDATES_JSON);
 
-        return assembleAndValidatePackage(
+        AnalysisPackage analysisPackage = assembleAndValidatePackage(
                 manifest,
                 manifestSha256,
                 qualityDto,
@@ -164,6 +187,10 @@ public class AnalysisPackageReader implements AnalysisPackageRepository {
                 validatedBuffers.get(ARTIFACT_SPECTRUM_CSV),
                 validatedArtifacts
         );
+
+        Map<String, byte[]> allRawFiles = new HashMap<>(validatedBuffers);
+        allRawFiles.put(LoadAnalysisPackageUseCase.MANIFEST_FILE_NAME, manifestBytes);
+        return new CatalogService.ValidatedAnalysisBytes(analysisPackage, allRawFiles);
     }
 
     private void validatePackageDirectorySafety(Path packageDirectory) {

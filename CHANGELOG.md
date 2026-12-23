@@ -2,6 +2,15 @@
 
 Todas as entregas relevantes comprovadas deste projeto são registradas neste arquivo.
 
+## [0.3.0-IO-002.B] — 2026-12-23
+### Adicionado
+- Catálogo persistente local em SQLite (`org.xerial:sqlite-jdbc:3.47.1.0`) usando JDBC puro (`PreparedStatement`, `try-with-resources`), `PRAGMA foreign_keys = ON`, modo WAL e migrações SQL versionadas (`SqliteSchemaMigrator` + `V001__initial_catalog_schema.sql`).
+- Modelo relacional (`observation_session`, `analysis_run`, `artifact_reference`, `schema_migrations`) suportando múltiplas análises por sessão, preservação de `analysis_id` do produtor em `analysis/1`, identidade local por SHA-256 em `spectrum/v1` sem fabricar `producer_analysis_id`, e preservação de análises finalizadas inconclusivas.
+- Armazenamento físico configurável (`LocalArtifactStore`) preservando os bytes originais validados com staging isolado (`.observatory-staging-owner`), publicação atômica sem sobrescrita, proteção contra *path traversal*/symlinks e reconciliação segura na inicialização (`reconcileOnStartup`).
+- Idempotência na reimportação (`DUPLICATE_IGNORED`), conflito explícito em `analysis_id` com conteúdo divergente (`CatalogConflictException`), arbitragem de importações concorrentes por constraints SQLite e detecção de artefatos ausentes ou adulterados sem apagar registros do catálogo (`CatalogIntegrityException`).
+- Integração na interface JavaFX: menu **"Importar ao catálogo"** (`analysis/1` e `spectrum/v1`), painel lateral **"CATÁLOGO LOCAL"** com reabertura assíncrona verificada por SHA-256 e banners explícitos de status/duplicidade/conflito/erro.
+- Documentação de arquitetura, modelo de dados, procedimento de backup consistente e `ADR-0006`.
+
 ## [0.2.0-IO-002.A] — 2026-12-23
 ### Adicionado
 - Versionamento Git local inicializado com commit baseline preservando o estado homologado `IO-001.C` e `.gitignore` revisado para bancos locais, dados volumosos e arquivos sensíveis.

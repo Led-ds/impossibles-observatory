@@ -1,10 +1,17 @@
 package com.hydra21.observatory.presentation;
 
+import com.hydra21.observatory.application.CatalogService;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
+import com.hydra21.observatory.domain.CatalogModels;
 import com.hydra21.observatory.infrastructure.AnalysisPackageReader;
 import com.hydra21.observatory.infrastructure.AnalysisPackageTestSupport;
 import com.hydra21.observatory.infrastructure.JsonSpectrumRepository;
+import com.hydra21.observatory.infrastructure.LocalArtifactStore;
+import com.hydra21.observatory.infrastructure.ObservatoryStorageConfig;
+import com.hydra21.observatory.infrastructure.SqliteCatalogRepository;
+import com.hydra21.observatory.infrastructure.SqliteConnectionFactory;
+import com.hydra21.observatory.infrastructure.SqliteSchemaMigrator;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -13,6 +20,7 @@ import javafx.scene.chart.LineChart;
 import javafx.scene.chart.NumberAxis;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
@@ -375,6 +383,51 @@ class MainControllerUiTest {
             assertEquals("—", analysisIdLabel.getText());
             assertTrue(yAxis.getLabel().contains("dB"));
         });
+    }
+
+    @Test
+    void shouldImportToCatalogListAndReopenCatalogedAnalysisInUi(@TempDir Path tempDir) throws Exception {
+        ObservatoryStorageConfig cfg = new ObservatoryStorageConfig(tempDir.resolve("ui-storage"));
+        SqliteConnectionFactory factory = new SqliteConnectionFactory(cfg.databasePath());
+        new SqliteSchemaMigrator(factory).migrate();
+        JsonSpectrumRepository specRepo = new JsonSpectrumRepository();
+        AnalysisPackageReader reader = new AnalysisPackageReader();
+        CatalogService catalogService = new CatalogService(
+                new SqliteCatalogRepository(factory),
+                new LocalArtifactStore(cfg.artifactsRoot()),
+                reader,
+                specRepo,
+                new LoadAnalysisPackageUseCase(reader),
+                new LoadSpectrumUseCase(specRepo)
+        );
+
+        Path analysisPkg = AnalysisPackageTestSupport.writeValidPackage(
+                tempDir.resolve("ui-cat-pkg"), "ui-cat-001", "OK", "CANDIDATE", true, true, false
+        );
+
+        ListView<CatalogModels.CatalogAnalysisEntry> catalogList = getField(controller, "catalogListView");
+        Label catalogCount = getField(controller, "catalogCountLabel");
+        Label analysisIdLabel = getField(controller, "analysisIdValueLabel");
+        HBox infoBanner = getField(controller, "infoBanner");
+        Label infoMessage = getField(controller, "infoMessageLabel");
+
+        runOnFxThreadAndWait(() -> {
+            controller.setCatalogService(catalogService);
+            controller.importAnalysisToCatalogAsync(analysisPkg);
+        });
+        waitUntil(() -> "1".equals(readText(catalogCount)) && "ui-cat-001".equals(readText(analysisIdLabel)));
+
+        runOnFxThreadAndWait(() -> {
+            assertEquals(1, catalogList.getItems().size());
+            assertTrue(infoBanner.isVisible());
+            assertTrue(infoMessage.getText().contains("importada"));
+        });
+
+        // Reimportação idempotente informa duplicidade no banner informativo
+        runOnFxThreadAndWait(() -> controller.importAnalysisToCatalogAsync(analysisPkg));
+        waitUntil(() -> readText(infoMessage).contains("idempotente"));
+
+        runOnFxThreadAndWait(() -> assertEquals(1, catalogList.getItems().size()));
     }
 
     @SuppressWarnings("unchecked")

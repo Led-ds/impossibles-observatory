@@ -2,7 +2,7 @@
 
 Instrumento científico desktop offline do ecossistema **Hydra21** para abertura, validação de integridade e inspeção visual de espectros locais produzidos pelo **SpaceGhost-Spectrum**.
 
-> **Entregas concluídas:** `IO-001` (visualizador desktop), `IO-001.V` (homologação inicial), `IO-001.C` (harmonização `spectrum/v1`) e `IO-002.A` (versionamento Git local + suporte ao pacote científico `analysis/1`). Persistência SQLite (`IO-002.B`), histórico e comparação ficam para os próximos incrementos.
+> **Entregas concluídas:** `IO-001` (visualizador desktop), `IO-001.V` (homologação inicial), `IO-001.C` (harmonização `spectrum/v1`), `IO-002.A` (versionamento Git local + suporte ao contrato `analysis/1`) e `IO-002.B` (catálogo persistente SQLite + armazenamento seguro de artefatos). Histórico avançado (`IO-003`), comparação (`IO-004`) e orquestração (`IO-005`) ficam para os próximos incrementos.
 
 ## Stack e Versões Verificadas
 
@@ -13,6 +13,7 @@ Instrumento científico desktop offline do ecossistema **Hydra21** para abertura
 | JavaFX (`javafx-controls`, `javafx-fxml`) | `21.0.5` |
 | `javafx-maven-plugin` | `0.0.8` |
 | Jackson (`jackson-databind`) | `2.18.2` |
+| SQLite JDBC (`org.xerial:sqlite-jdbc`) | `3.47.1.0` |
 | JUnit 5 (`junit-jupiter`) | `5.11.3` |
 
 ## Estrutura do Projeto
@@ -80,7 +81,15 @@ mvn javafx:run -Djavafx.args="--analysis=/caminho/para/pacote-analysis-v1"
 1. **`spectrum/v1` (legado):** JSON único validado contra [schemas/spectrum-v1.schema.json](schemas/spectrum-v1.schema.json) (`source_kind`: `synthetic` ou `file_iq`, `offset_hz` em Hz relativos, `power_db_relative` em dB relativos à mediana, `len == fft_size`).
 2. **`analysis/1` (pacote científico proposto — SG-004.1/SG-004.2):** diretório contendo `analysis-manifest.json`, `spectrum.csv` (PSD linear em `normalized_iq_power_per_hz` com máscara `is_valid`), `quality.json` e `candidates.json`, com verificação de `SHA-256` e `byte_count` sobre os bytes originais e proteção contra *path traversal* e symlinks.
 
+## Armazenamento Local e Backup Consistente
+
+- **Localização padrão:** `~/.local/share/impossibles-observatory` (configurável por `-Dobservatory.home=<dir>`, variável `OBSERVATORY_HOME` ou `--storage=<dir>`):
+  - `catalog.db`: catálogo relacional SQLite (metadados, sessões, análises, hashes e referências; sem vetores espectrais ou I/Q brutos).
+  - `artifacts/packages/`: cópias imutáveis dos bytes originais validados dos pacotes `analysis/1` e arquivos `spectrum/v1`.
+  - `artifacts/.staging/`: área temporária de importação reconciliada automaticamente na inicialização.
+- **Backup consistente:** feche a aplicação (ou aguarde término de importações), faça checkpoint do WAL (`sqlite3 catalog.db "PRAGMA wal_checkpoint(TRUNCATE);"`) e arquive **juntos** `catalog.db` e `artifacts/packages/` no mesmo snapshot.
+
 ## Documentação de Referência e Limitações Atuais
 
 - O Caderno Técnico (`RA21-CT-003`, v0.1.0) está disponível em [docs/Impossibles-Observatory_Caderno_Tecnico_v0.1.0.md](docs/Impossibles-Observatory_Caderno_Tecnico_v0.1.0.md); o Documento Mestre (`RA21-DM-001`) permanece ausente localmente neste diretório.
-- Operação 100% offline, sem SQLite, histórico, comparação de espectros, orquestração de processos externos, Spring Boot, API web ou recálculo científico.
+- Operação 100% offline, sem histórico avançado/filtros (`IO-003`), comparação de espectros (`IO-004`), orquestração de processos externos (`IO-005`), Spring Boot, API web ou recálculo científico.

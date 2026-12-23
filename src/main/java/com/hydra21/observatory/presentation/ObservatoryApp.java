@@ -1,9 +1,15 @@
 package com.hydra21.observatory.presentation;
 
+import com.hydra21.observatory.application.CatalogService;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
 import com.hydra21.observatory.infrastructure.AnalysisPackageReader;
 import com.hydra21.observatory.infrastructure.JsonSpectrumRepository;
+import com.hydra21.observatory.infrastructure.LocalArtifactStore;
+import com.hydra21.observatory.infrastructure.ObservatoryStorageConfig;
+import com.hydra21.observatory.infrastructure.SqliteCatalogRepository;
+import com.hydra21.observatory.infrastructure.SqliteConnectionFactory;
+import com.hydra21.observatory.infrastructure.SqliteSchemaMigrator;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -20,9 +26,9 @@ import java.util.Optional;
 /**
  * Ponto de entrada JavaFX do instrumento desktop Impossibles-Observatory (Hydra21).
  *
- * <p>Realiza a composição manual das camadas para os contratos {@code spectrum/v1} e
- * {@code analysis/1}, carrega a interface declarativa FXML/CSS e aceita argumentos opcionais
- * {@code --file=<arquivo.json>} ou {@code --analysis=<diretorio>}.</p>
+ * <p>Compõe as camadas de domínio, aplicação e infraestrutura (incluindo migrações SQLite,
+ * reconciliação de importações interrompidas e catálogo persistente) e aceita argumentos
+ * opcionais {@code --storage=<dir>}, {@code --file=<arquivo.json>} ou {@code --analysis=<dir>}.</p>
  */
 public class ObservatoryApp extends Application {
 
@@ -41,21 +47,46 @@ public class ObservatoryApp extends Application {
         FXMLLoader loader = new FXMLLoader(fxmlUrl);
         Parent root = loader.load();
 
-        mainController = loader.getController();
-        mainController.setLoadSpectrumUseCase(new LoadSpectrumUseCase(new JsonSpectrumRepository()));
-        mainController.setLoadAnalysisPackageUseCase(new LoadAnalysisPackageUseCase(new AnalysisPackageReader()));
+        JsonSpectrumRepository spectrumRepository = new JsonSpectrumRepository();
+        AnalysisPackageReader analysisPackageReader = new AnalysisPackageReader();
+        LoadSpectrumUseCase loadSpectrumUseCase = new LoadSpectrumUseCase(spectrumRepository);
+        LoadAnalysisPackageUseCase loadAnalysisPackageUseCase = new LoadAnalysisPackageUseCase(analysisPackageReader);
 
-        Scene scene = new Scene(root, 1280, 780);
+        ObservatoryStorageConfig storageConfig = resolveNamedParam("storage")
+                .map(ObservatoryStorageConfig::new)
+                .orElseGet(ObservatoryStorageConfig::resolveDefault);
+
+        SqliteConnectionFactory connectionFactory = new SqliteConnectionFactory(storageConfig.databasePath());
+        new SqliteSchemaMigrator(connectionFactory).migrate();
+
+        CatalogService catalogService = new CatalogService(
+                new SqliteCatalogRepository(connectionFactory),
+                new LocalArtifactStore(storageConfig.artifactsRoot()),
+                analysisPackageReader,
+                spectrumRepository,
+                loadAnalysisPackageUseCase,
+                loadSpectrumUseCase
+        );
+        catalogService.reconcileOnStartup();
+
+        mainController = loader.getController();
+        mainController.setLoadSpectrumUseCase(loadSpectrumUseCase);
+        mainController.setLoadAnalysisPackageUseCase(loadAnalysisPackageUseCase);
+        mainController.setCatalogService(catalogService);
+
+        Scene scene = new Scene(root, 1360, 800);
         URL cssUrl = getClass().getResource(CSS_RESOURCE);
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());
         }
 
         primaryStage.setTitle("Impossibles-Observatory — Hydra21");
-        primaryStage.setMinWidth(1000);
-        primaryStage.setMinHeight(640);
+        primaryStage.setMinWidth(1080);
+        primaryStage.setMinHeight(660);
         primaryStage.setScene(scene);
         primaryStage.show();
+
+        mainController.refreshCatalogAsync();
 
         Optional<Path> initialAnalysis = resolveNamedParam("analysis");
         if (initialAnalysis.isPresent()) {
