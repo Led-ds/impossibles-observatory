@@ -319,6 +319,11 @@ class CatalogPersistenceTest {
             }
 
             @Override
+            public java.util.Optional<CatalogModels.CatalogSession> findSessionById(String sessionId) {
+                return realRepoB.findSessionById(sessionId);
+            }
+
+            @Override
             public List<CatalogModels.CatalogArtifactRef> findArtifactsByAnalysisId(String id) {
                 return realRepoB.findArtifactsByAnalysisId(id);
             }
@@ -331,6 +336,17 @@ class CatalogPersistenceTest {
             @Override
             public List<CatalogModels.CatalogSession> listAllSessions() {
                 return realRepoB.listAllSessions();
+            }
+
+            @Override
+            public com.hydra21.observatory.domain.HistoryModels.HistoryPage queryAnalyses(
+                    com.hydra21.observatory.domain.HistoryModels.HistoryFilter filter,
+                    com.hydra21.observatory.domain.HistoryModels.SortField sortField,
+                    com.hydra21.observatory.domain.HistoryModels.SortDirection sortDirection,
+                    int pageIndex,
+                    int pageSize
+            ) {
+                return realRepoB.queryAnalyses(filter, sortField, sortDirection, pageIndex, pageSize);
             }
 
             @Override

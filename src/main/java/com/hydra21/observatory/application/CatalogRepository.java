@@ -1,6 +1,7 @@
 package com.hydra21.observatory.application;
 
 import com.hydra21.observatory.domain.CatalogModels;
+import com.hydra21.observatory.domain.HistoryModels;
 
 import java.util.List;
 import java.util.Optional;
@@ -12,11 +13,24 @@ public interface CatalogRepository {
 
     Optional<CatalogModels.CatalogAnalysisEntry> findAnalysisById(String analysisId);
 
+    Optional<CatalogModels.CatalogSession> findSessionById(String sessionId);
+
     List<CatalogModels.CatalogArtifactRef> findArtifactsByAnalysisId(String analysisId);
 
     List<CatalogModels.CatalogAnalysisEntry> listAllAnalyses();
 
     List<CatalogModels.CatalogSession> listAllSessions();
+
+    /**
+     * Consulta o histórico de análises confirmadas com filtros combináveis, ordenação e paginação.
+     */
+    HistoryModels.HistoryPage queryAnalyses(
+            HistoryModels.HistoryFilter filter,
+            HistoryModels.SortField sortField,
+            HistoryModels.SortDirection sortDirection,
+            int pageIndex,
+            int pageSize
+    );
 
     /**
      * Persiste sessão, análise e referências de artefatos dentro de uma transação SQL explícita,

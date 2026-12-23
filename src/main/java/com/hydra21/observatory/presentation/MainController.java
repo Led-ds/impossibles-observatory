@@ -4,9 +4,11 @@ import com.hydra21.observatory.application.CatalogService;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
 import com.hydra21.observatory.application.LoadedDataset;
+import com.hydra21.observatory.application.ObservationHistoryService;
 import com.hydra21.observatory.domain.AnalysisPackage;
 import com.hydra21.observatory.domain.CatalogModels;
 import com.hydra21.observatory.domain.FrequencyAxisKind;
+import com.hydra21.observatory.domain.HistoryModels;
 import com.hydra21.observatory.domain.OperationalStatus;
 import com.hydra21.observatory.domain.ScientificOutcome;
 import com.hydra21.observatory.domain.SourceKind;
@@ -17,10 +19,12 @@ import javafx.scene.chart.LineChart;
 import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
+import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
@@ -94,6 +98,51 @@ public class MainController {
     private ListView<CatalogModels.CatalogAnalysisEntry> catalogListView;
 
     @FXML
+    private TextField historySessionFilterField;
+
+    @FXML
+    private TextField historyAnalysisFilterField;
+
+    @FXML
+    private ComboBox<String> historyOriginFilter;
+
+    @FXML
+    private ComboBox<String> historyModalityFilter;
+
+    @FXML
+    private ComboBox<String> historyContractFilter;
+
+    @FXML
+    private ComboBox<String> historyOpStatusFilter;
+
+    @FXML
+    private ComboBox<String> historyOutcomeFilter;
+
+    @FXML
+    private ComboBox<String> historySortCombo;
+
+    @FXML
+    private TextField historyFromFilterField;
+
+    @FXML
+    private TextField historyToFilterField;
+
+    @FXML
+    private Button historyPrevButton;
+
+    @FXML
+    private Label historyPageLabel;
+
+    @FXML
+    private Button historyNextButton;
+
+    @FXML
+    private Button reopenHistoryButton;
+
+    @FXML
+    private Label historyDetailLabel;
+
+    @FXML
     private LineChart<Number, Number> spectrumChart;
 
     @FXML
@@ -159,7 +208,11 @@ public class MainController {
     private LoadSpectrumUseCase loadSpectrumUseCase;
     private LoadAnalysisPackageUseCase loadAnalysisPackageUseCase;
     private CatalogService catalogService;
+    private ObservationHistoryService observationHistoryService;
     private boolean updatingCatalogSelection = false;
+    private int currentHistoryPageIndex = 0;
+    private int historyPageSize = 15;
+    private long activeDetailRequestId = 0L;
 
     // Executor dedicado em thread daemon para I/O, cálculo SHA-256 e validação sem travar a UI.
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(runnable -> {
@@ -188,6 +241,13 @@ public class MainController {
 
     public void setCatalogService(CatalogService catalogService) {
         this.catalogService = Objects.requireNonNull(catalogService, "catalogService não pode ser nulo");
+    }
+
+    public void setObservationHistoryService(ObservationHistoryService observationHistoryService) {
+        this.observationHistoryService = Objects.requireNonNull(
+                observationHistoryService,
+                "observationHistoryService não pode ser nulo"
+        );
     }
 
     /**
@@ -245,7 +305,8 @@ public class MainController {
     }
 
     private void configureCatalogListView() {
-        catalogListView.setPlaceholder(new Label("Nenhuma análise catalogada."));
+        initializeHistoryFilterControls();
+        catalogListView.setPlaceholder(new Label("Nenhuma análise no histórico."));
         catalogListView.setCellFactory(list -> new ListCell<>() {
             @Override
             protected void updateItem(CatalogModels.CatalogAnalysisEntry item, boolean empty) {
@@ -256,17 +317,191 @@ public class MainController {
                     String statusLine = item.operationalStatus().isPresent()
                             ? item.operationalStatus().get().contractValue() + " / " + item.scientificOutcome().contractValue()
                             : item.scientificOutcome().contractValue();
+                    String modality = item.ingestionModality().orElse("indisponível");
+                    String importedShort = item.importedAtUtc().length() >= 19
+                            ? item.importedAtUtc().substring(0, 19).replace('T', ' ') + "Z"
+                            : item.importedAtUtc();
                     setText(item.sessionId() + "\n"
                             + item.analysisId() + " (" + item.contractVersion() + ")\n"
-                            + item.scientificOrigin().displayLabel() + " · " + statusLine);
+                            + item.scientificOrigin().displayLabel() + " [" + modality + "] · " + statusLine + "\n"
+                            + "Importado: " + importedShort);
                 }
             }
         });
         catalogListView.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
-            if (!updatingCatalogSelection && newVal != null && catalogService != null) {
-                openCatalogedAnalysisAsync(newVal.analysisId());
+            reopenHistoryButton.setDisable(newVal == null);
+            if (!updatingCatalogSelection && newVal != null) {
+                if (observationHistoryService != null) {
+                    loadHistoryDetailAsync(newVal.analysisId());
+                }
+                if (catalogService != null) {
+                    openCatalogedAnalysisAsync(newVal.analysisId());
+                }
             }
         });
+    }
+
+    private void initializeHistoryFilterControls() {
+        historyOriginFilter.getItems().setAll("Origem: Todas", "synthetic", "file_iq");
+        historyOriginFilter.getSelectionModel().selectFirst();
+
+        historyModalityFilter.getItems().setAll("Modalidade: Todas", "synthetic", "file_iq");
+        historyModalityFilter.getSelectionModel().selectFirst();
+
+        historyContractFilter.getItems().setAll("Contrato: Todos", "analysis/1", "spectrum/v1");
+        historyContractFilter.getSelectionModel().selectFirst();
+
+        historyOpStatusFilter.getItems().setAll("Operacional: Todos", "OK", "DEGRADED", "FAILED");
+        historyOpStatusFilter.getSelectionModel().selectFirst();
+
+        historyOutcomeFilter.getItems().setAll("Científico: Todos", "CANDIDATE", "NO_CANDIDATE", "INCONCLUSIVE");
+        historyOutcomeFilter.getSelectionModel().selectFirst();
+
+        historySortCombo.getItems().setAll("Importação ↓", "Importação ↑", "Sessão A-Z", "Análise A-Z", "Resultado A-Z");
+        historySortCombo.getSelectionModel().selectFirst();
+
+        historyPrevButton.setDisable(true);
+        historyNextButton.setDisable(true);
+    }
+
+    @FXML
+    private void handleApplyHistoryFilter() {
+        currentHistoryPageIndex = 0;
+        refreshCatalogAsync();
+    }
+
+    @FXML
+    private void handleClearHistoryFilter() {
+        historySessionFilterField.clear();
+        historyAnalysisFilterField.clear();
+        historyOriginFilter.getSelectionModel().selectFirst();
+        historyModalityFilter.getSelectionModel().selectFirst();
+        historyContractFilter.getSelectionModel().selectFirst();
+        historyOpStatusFilter.getSelectionModel().selectFirst();
+        historyOutcomeFilter.getSelectionModel().selectFirst();
+        historySortCombo.getSelectionModel().selectFirst();
+        historyFromFilterField.clear();
+        historyToFilterField.clear();
+        currentHistoryPageIndex = 0;
+        refreshCatalogAsync();
+    }
+
+    @FXML
+    private void handleHistoryPrevPage() {
+        if (currentHistoryPageIndex > 0) {
+            currentHistoryPageIndex--;
+            refreshCatalogAsync();
+        }
+    }
+
+    @FXML
+    private void handleHistoryNextPage() {
+        currentHistoryPageIndex++;
+        refreshCatalogAsync();
+    }
+
+    @FXML
+    private void handleReopenSelectedHistory() {
+        CatalogModels.CatalogAnalysisEntry selected = catalogListView.getSelectionModel().getSelectedItem();
+        if (selected != null && catalogService != null) {
+            openCatalogedAnalysisAsync(selected.analysisId());
+        }
+    }
+
+    private HistoryModels.HistoryFilter buildCurrentHistoryFilter() {
+        String sessionQ = historySessionFilterField.getText();
+        String analysisQ = historyAnalysisFilterField.getText();
+        String originSel = historyOriginFilter.getValue();
+        String modSel = historyModalityFilter.getValue();
+        String contractSel = historyContractFilter.getValue();
+        String opSel = historyOpStatusFilter.getValue();
+        String outSel = historyOutcomeFilter.getValue();
+        String fromQ = historyFromFilterField.getText();
+        String toQ = historyToFilterField.getText();
+
+        return new HistoryModels.HistoryFilter(
+                (sessionQ == null || sessionQ.isBlank()) ? Optional.empty() : Optional.of(sessionQ.trim()),
+                (analysisQ == null || analysisQ.isBlank()) ? Optional.empty() : Optional.of(analysisQ.trim()),
+                (originSel == null || originSel.startsWith("Origem")) ? Optional.empty() : Optional.of(SourceKind.fromContractValue(originSel)),
+                (modSel == null || modSel.startsWith("Modalidade")) ? Optional.empty() : Optional.of(modSel),
+                (contractSel == null || contractSel.startsWith("Contrato")) ? Optional.empty() : Optional.of(contractSel),
+                (opSel == null || opSel.startsWith("Operacional")) ? Optional.empty() : Optional.of(OperationalStatus.fromContractValue(opSel)),
+                (outSel == null || outSel.startsWith("Científico")) ? Optional.empty() : Optional.of(ScientificOutcome.fromContractValue(outSel)),
+                (fromQ == null || fromQ.isBlank()) ? Optional.empty() : Optional.of(fromQ.trim()),
+                (toQ == null || toQ.isBlank()) ? Optional.empty() : Optional.of(toQ.trim())
+        );
+    }
+
+    private HistoryModels.SortField currentSortField() {
+        String sel = historySortCombo.getValue();
+        if ("Sessão A-Z".equals(sel)) {
+            return HistoryModels.SortField.SESSION_ID;
+        }
+        if ("Análise A-Z".equals(sel)) {
+            return HistoryModels.SortField.ANALYSIS_ID;
+        }
+        if ("Resultado A-Z".equals(sel)) {
+            return HistoryModels.SortField.SCIENTIFIC_OUTCOME;
+        }
+        return HistoryModels.SortField.IMPORTED_AT;
+    }
+
+    private HistoryModels.SortDirection currentSortDirection() {
+        return "Importação ↓".equals(historySortCombo.getValue())
+                ? HistoryModels.SortDirection.DESC
+                : HistoryModels.SortDirection.ASC;
+    }
+
+    /**
+     * Carrega detalhes de proveniência, datas distintas e verificação individual de integridade dos artefatos.
+     */
+    public void loadHistoryDetailAsync(String analysisId) {
+        if (observationHistoryService == null) {
+            return;
+        }
+        final long detailReq = ++activeDetailRequestId;
+        historyDetailLabel.setText("Verificando integridade dos artefatos de " + analysisId + "...");
+
+        Task<HistoryModels.AnalysisHistoryDetail> detailTask = new Task<>() {
+            @Override
+            protected HistoryModels.AnalysisHistoryDetail call() {
+                return observationHistoryService.loadDetailWithIntegrityCheck(analysisId);
+            }
+        };
+        detailTask.setOnSucceeded(event -> {
+            if (detailReq != activeDetailRequestId) {
+                return;
+            }
+            historyDetailLabel.setText(formatHistoryDetail(detailTask.getValue()));
+        });
+        detailTask.setOnFailed(event -> {
+            if (detailReq != activeDetailRequestId) {
+                return;
+            }
+            Throwable err = detailTask.getException();
+            historyDetailLabel.setText("Erro ao inspecionar detalhes: " + (err != null ? err.getMessage() : "desconhecido"));
+        });
+        ioExecutor.submit(detailTask);
+    }
+
+    private static String formatHistoryDetail(HistoryModels.AnalysisHistoryDetail detail) {
+        CatalogModels.CatalogAnalysisEntry a = detail.analysis();
+        CatalogModels.CatalogSession s = detail.session();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Sessão: ").append(s.sessionId())
+                .append(" | Análise: ").append(a.analysisId())
+                .append(" (").append(a.identityOrigin()).append(")\n")
+                .append("Origem declarada: ").append(a.scientificOrigin().displayLabel())
+                .append(" | Modalidade: ").append(a.ingestionModality().orElse("Indisponível")).append("\n")
+                .append("Aquisição UTC: ").append(s.acquisitionStartUtc().orElse("Indisponível")).append("\n")
+                .append("Processamento UTC: ").append(a.completedAtUtc().orElse("Indisponível")).append("\n")
+                .append("Importação UTC: ").append(a.importedAtUtc()).append("\n")
+                .append("Integridade geral: ").append(detail.allArtifactsHealthy() ? "ÍNTEGRO" : "ALERTA — ARTEFATO AUSENTE/ADULTERADO").append("\n");
+        for (HistoryModels.ArtifactCheckResult check : detail.artifacts()) {
+            sb.append("• [").append(check.status().displayLabel().toUpperCase()).append("] ")
+                    .append(check.artifact().role()).append(" (").append(check.artifact().relativePath()).append(")\n");
+        }
+        return sb.toString().trim();
     }
 
     @FXML
@@ -378,9 +613,30 @@ public class MainController {
     }
 
     /**
-     * Atualiza a listagem lateral do catálogo em segundo plano.
+     * Atualiza a listagem lateral do histórico em segundo plano aplicando filtros, ordenação e paginação.
      */
     public void refreshCatalogAsync() {
+        if (observationHistoryService != null) {
+            HistoryModels.HistoryFilter filter = buildCurrentHistoryFilter();
+            HistoryModels.SortField sortField = currentSortField();
+            HistoryModels.SortDirection sortDir = currentSortDirection();
+            int page = currentHistoryPageIndex;
+            int size = historyPageSize;
+
+            Task<HistoryModels.HistoryPage> searchTask = new Task<>() {
+                @Override
+                protected HistoryModels.HistoryPage call() {
+                    return observationHistoryService.search(filter, sortField, sortDir, page, size);
+                }
+            };
+            searchTask.setOnSucceeded(event -> applyHistoryPage(searchTask.getValue(), null));
+            searchTask.setOnFailed(event -> {
+                Throwable err = searchTask.getException();
+                showError("Erro ao consultar histórico SQLite: " + (err != null ? err.getMessage() : "falha desconhecida"));
+            });
+            ioExecutor.submit(searchTask);
+            return;
+        }
         if (catalogService == null) {
             return;
         }
@@ -396,6 +652,15 @@ public class MainController {
             showError("Erro ao consultar catálogo SQLite: " + (err != null ? err.getMessage() : "falha desconhecida"));
         });
         ioExecutor.submit(listTask);
+    }
+
+    private void applyHistoryPage(HistoryModels.HistoryPage page, String selectAnalysisId) {
+        currentHistoryPageIndex = page.pageIndex();
+        updateCatalogList(page.items(), selectAnalysisId);
+        catalogCountLabel.setText(String.valueOf(page.totalItems()));
+        historyPageLabel.setText("Pág. " + (page.pageIndex() + 1) + "/" + page.totalPages());
+        historyPrevButton.setDisable(!page.hasPrevious());
+        historyNextButton.setDisable(!page.hasNext());
     }
 
     /**

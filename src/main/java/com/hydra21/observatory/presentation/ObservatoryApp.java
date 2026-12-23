@@ -3,6 +3,7 @@ package com.hydra21.observatory.presentation;
 import com.hydra21.observatory.application.CatalogService;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
+import com.hydra21.observatory.application.ObservationHistoryService;
 import com.hydra21.observatory.infrastructure.AnalysisPackageReader;
 import com.hydra21.observatory.infrastructure.JsonSpectrumRepository;
 import com.hydra21.observatory.infrastructure.LocalArtifactStore;
@@ -59,20 +60,24 @@ public class ObservatoryApp extends Application {
         SqliteConnectionFactory connectionFactory = new SqliteConnectionFactory(storageConfig.databasePath());
         new SqliteSchemaMigrator(connectionFactory).migrate();
 
+        SqliteCatalogRepository catalogRepository = new SqliteCatalogRepository(connectionFactory);
+        LocalArtifactStore artifactStore = new LocalArtifactStore(storageConfig.artifactsRoot());
         CatalogService catalogService = new CatalogService(
-                new SqliteCatalogRepository(connectionFactory),
-                new LocalArtifactStore(storageConfig.artifactsRoot()),
+                catalogRepository,
+                artifactStore,
                 analysisPackageReader,
                 spectrumRepository,
                 loadAnalysisPackageUseCase,
                 loadSpectrumUseCase
         );
         catalogService.reconcileOnStartup();
+        ObservationHistoryService historyService = new ObservationHistoryService(catalogRepository, artifactStore);
 
         mainController = loader.getController();
         mainController.setLoadSpectrumUseCase(loadSpectrumUseCase);
         mainController.setLoadAnalysisPackageUseCase(loadAnalysisPackageUseCase);
         mainController.setCatalogService(catalogService);
+        mainController.setObservationHistoryService(historyService);
 
         Scene scene = new Scene(root, 1360, 800);
         URL cssUrl = getClass().getResource(CSS_RESOURCE);

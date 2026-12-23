@@ -4,6 +4,7 @@ import com.hydra21.observatory.application.CatalogRepository;
 import com.hydra21.observatory.domain.CatalogConflictException;
 import com.hydra21.observatory.domain.CatalogModels;
 import com.hydra21.observatory.domain.FrequencyAxisKind;
+import com.hydra21.observatory.domain.HistoryModels;
 import com.hydra21.observatory.domain.OperationalStatus;
 import com.hydra21.observatory.domain.ScientificOutcome;
 import com.hydra21.observatory.domain.SourceKind;
@@ -104,6 +105,138 @@ public class SqliteCatalogRepository implements CatalogRepository {
             throw new SpectrumException("Erro ao listar análises do catálogo SQLite: " + e.getMessage(), e);
         }
         return list;
+    }
+
+    @Override
+    public Optional<CatalogModels.CatalogSession> findSessionById(String sessionId) {
+        String sql = """
+                SELECT session_id, scientific_origin, source_session_ref, acquisition_start_utc,
+                       center_frequency_hz, sample_rate_hz, capture_manifest_sha256, raw_data_sha256,
+                       first_imported_at_utc, last_updated_at_utc
+                FROM observation_session
+                WHERE session_id = ?
+                """;
+        try (Connection conn = connectionFactory.openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, sessionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(mapSession(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new SpectrumException("Erro ao consultar sessão no catálogo SQLite: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public HistoryModels.HistoryPage queryAnalyses(
+            HistoryModels.HistoryFilter filter,
+            HistoryModels.SortField sortField,
+            HistoryModels.SortDirection sortDirection,
+            int pageIndex,
+            int pageSize
+    ) {
+        StringBuilder where = new StringBuilder(" WHERE import_state = 'COMMITTED'");
+        List<Object> params = new ArrayList<>();
+
+        if (filter.sessionIdQuery().isPresent() && !filter.sessionIdQuery().get().isBlank()) {
+            where.append(" AND LOWER(session_id) LIKE ?");
+            params.add("%" + filter.sessionIdQuery().get().trim().toLowerCase() + "%");
+        }
+        if (filter.analysisIdQuery().isPresent() && !filter.analysisIdQuery().get().isBlank()) {
+            where.append(" AND LOWER(analysis_id) LIKE ?");
+            params.add("%" + filter.analysisIdQuery().get().trim().toLowerCase() + "%");
+        }
+        if (filter.scientificOrigin().isPresent()) {
+            where.append(" AND scientific_origin = ?");
+            params.add(filter.scientificOrigin().get().contractValue());
+        }
+        if (filter.ingestionModality().isPresent() && !filter.ingestionModality().get().isBlank()) {
+            where.append(" AND ingestion_modality = ?");
+            params.add(filter.ingestionModality().get().trim());
+        }
+        if (filter.contractVersion().isPresent() && !filter.contractVersion().get().isBlank()) {
+            where.append(" AND contract_version = ?");
+            params.add(filter.contractVersion().get().trim());
+        }
+        if (filter.operationalStatus().isPresent()) {
+            where.append(" AND operational_status = ?");
+            params.add(filter.operationalStatus().get().contractValue());
+        }
+        if (filter.scientificOutcome().isPresent()) {
+            where.append(" AND scientific_outcome = ?");
+            params.add(filter.scientificOutcome().get().contractValue());
+        }
+        if (filter.importedFromUtc().isPresent() && !filter.importedFromUtc().get().isBlank()) {
+            where.append(" AND imported_at_utc >= ?");
+            params.add(filter.importedFromUtc().get().trim());
+        }
+        if (filter.importedToUtc().isPresent() && !filter.importedToUtc().get().isBlank()) {
+            String to = filter.importedToUtc().get().trim();
+            // Quando informado apenas YYYY-MM-DD, inclui todo o dia UTC.
+            String upperBound = to.length() == 10 ? to + "T23:59:59.999999999Z" : to;
+            where.append(" AND imported_at_utc <= ?");
+            params.add(upperBound);
+        }
+
+        String orderColumn = switch (sortField) {
+            case IMPORTED_AT -> "imported_at_utc";
+            case SESSION_ID -> "session_id";
+            case ANALYSIS_ID -> "analysis_id";
+            case CONTRACT_VERSION -> "contract_version";
+            case SCIENTIFIC_OUTCOME -> "scientific_outcome";
+        };
+        String dir = sortDirection == HistoryModels.SortDirection.ASC ? "ASC" : "DESC";
+
+        String countSql = "SELECT COUNT(*) FROM analysis_run" + where;
+        String selectSql = "SELECT " + ANALYSIS_SELECT_COLUMNS + " FROM analysis_run" + where
+                + " ORDER BY " + orderColumn + " " + dir + ", analysis_id ASC LIMIT ? OFFSET ?";
+
+        try (Connection conn = connectionFactory.openConnection()) {
+            long total;
+            try (PreparedStatement countPs = conn.prepareStatement(countSql)) {
+                bindParams(countPs, params);
+                try (ResultSet rs = countPs.executeQuery()) {
+                    total = rs.next() ? rs.getLong(1) : 0L;
+                }
+            }
+
+            List<CatalogModels.CatalogAnalysisEntry> items = new ArrayList<>();
+            try (PreparedStatement selectPs = conn.prepareStatement(selectSql)) {
+                bindParams(selectPs, params);
+                selectPs.setInt(params.size() + 1, pageSize);
+                selectPs.setInt(params.size() + 2, pageIndex * pageSize);
+                try (ResultSet rs = selectPs.executeQuery()) {
+                    while (rs.next()) {
+                        items.add(mapAnalysisEntry(rs));
+                    }
+                }
+            }
+
+            return new HistoryModels.HistoryPage(items, pageIndex, pageSize, total);
+        } catch (SQLException e) {
+            throw new SpectrumException("Erro ao consultar histórico paginado no SQLite: " + e.getMessage(), e);
+        }
+    }
+
+    private static void bindParams(PreparedStatement ps, List<Object> params) throws SQLException {
+        for (int i = 0; i < params.size(); i++) {
+            ps.setObject(i + 1, params.get(i));
+        }
+    }
+
+    private static CatalogModels.CatalogSession mapSession(ResultSet rs) throws SQLException {
+        return new CatalogModels.CatalogSession(
+                rs.getString("session_id"),
+                SourceKind.fromContractValue(rs.getString("scientific_origin")),
+                Optional.ofNullable(rs.getString("source_session_ref")),
+                Optional.ofNullable(rs.getString("acquisition_start_utc")),
+                getNullableDouble(rs, "center_frequency_hz"),
+                rs.getDouble("sample_rate_hz"),
+                Optional.ofNullable(rs.getString("capture_manifest_sha256")),
+                Optional.ofNullable(rs.getString("raw_data_sha256")),
+                rs.getString("first_imported_at_utc"),
+                rs.getString("last_updated_at_utc")
+        );
     }
 
     @Override
