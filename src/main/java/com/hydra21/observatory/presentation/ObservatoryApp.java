@@ -100,7 +100,7 @@ public class ObservatoryApp extends Application {
             scene.getStylesheets().add(cssUrl.toExternalForm());
         }
 
-        primaryStage.setTitle("Impossibles-Observatory — Hydra21");
+        primaryStage.setTitle("Impossibles-Observatory v0.6.0 — Hydra21");
         primaryStage.setMinWidth(1080);
         primaryStage.setMinHeight(660);
         primaryStage.setScene(scene);

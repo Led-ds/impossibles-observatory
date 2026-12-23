@@ -38,7 +38,7 @@
 
                 <VBox spacing="2">
                     <Label text="Impossibles-Observatory" styleClass="app-title"/>
-                    <Label text="Hydra21 · Instrumento Científico Desktop Offline · spectrum/v1 &amp; analysis/1"
+                    <Label text="Hydra21 · Instrumento Científico Desktop Offline · v0.6.0 · spectrum/v1 &amp; analysis/1"
                            styleClass="app-subtitle"/>
                 </VBox>
 

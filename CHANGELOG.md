@@ -2,6 +2,12 @@
 
 Todas as entregas relevantes comprovadas deste projeto são registradas neste arquivo.
 
+## [0.6.0] — 2026-12-23 (Pré-release técnica)
+### Alterado / Consolidado
+- Versão Maven consolidada de `0.1.0-SNAPSHOT` para `0.6.0`, harmonizada na interface JavaFX (`v0.6.0`), documentação e empacotamento local `jpackage --type app-image` Linux.
+- Adicionado workflow mínimo de CI GitHub Actions (`.github/workflows/ci.yml`) para Java 21, Maven, SQLite e testes JavaFX sob Xvfb em Linux.
+- Criadas release notes (`docs/releases/v0.6.0-notes.md`) e inventário de dependências e licenças (`docs/releases/v0.6.0-dependencies-licenses.md`).
+
 ## [0.6.0-IO-005-IO-006] — 2026-12-23
 ### Adicionado
 - **IO-005 (Orquestração Local):** migração `V003__create_process_job.sql`, `JobCoordinator`, `ProcessRunnerPort`, `LocalProcessAdapter` (`ProcessBuilder` sem shell, drenagem dupla sem deadlock, limite de log, timeout e cancelamento cooperativo `SIGTERM`), `SqliteProcessJobRepository`, `PropertiesModuleConfigStore`, `ADR-0008` e aba **Operações & Jobs** na interface JavaFX.

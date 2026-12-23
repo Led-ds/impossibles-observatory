@@ -82,6 +82,25 @@ mvn javafx:run -Djavafx.args="--file=fixtures/synthetic-spectrum-with-candidate.
 mvn javafx:run -Djavafx.args="--analysis=/caminho/para/pacote-analysis-v1"
 ```
 
+### 3. Gerar pacote Maven e imagem local Linux (`jpackage`)
+
+```bash
+# Empacotar JAR da versão 0.6.0
+mvn clean package -DskipTests
+
+# Preparar dependências e gerar app-image Linux com jpackage (JDK 21+)
+mkdir -p build-jpackage/input
+mvn dependency:copy-dependencies -DoutputDirectory=build-jpackage/input
+cp target/impossibles-observatory-0.6.0.jar build-jpackage/input/
+jpackage --type app-image \
+  --name ImpossiblesObservatory \
+  --app-version 0.6.0 \
+  --input build-jpackage/input \
+  --main-jar impossibles-observatory-0.6.0.jar \
+  --main-class com.hydra21.observatory.presentation.Launcher \
+  --dest build-jpackage/out
+```
+
 ## Contratos Suportados
 
 1. **`spectrum/v1` (legado):** JSON único validado contra [schemas/spectrum-v1.schema.json](schemas/spectrum-v1.schema.json) (`source_kind`: `synthetic` ou `file_iq`, `offset_hz` em Hz relativos, `power_db_relative` em dB relativos à mediana, `len == fft_size`).
