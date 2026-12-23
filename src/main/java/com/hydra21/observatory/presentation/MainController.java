@@ -1,6 +1,7 @@
 package com.hydra21.observatory.presentation;
 
 import com.hydra21.observatory.application.CatalogService;
+import com.hydra21.observatory.application.JobCoordinator;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
 import com.hydra21.observatory.application.LoadedDataset;
@@ -12,6 +13,7 @@ import com.hydra21.observatory.domain.ComparisonModels;
 import com.hydra21.observatory.domain.FrequencyAxisKind;
 import com.hydra21.observatory.domain.HistoryModels;
 import com.hydra21.observatory.domain.OperationalStatus;
+import com.hydra21.observatory.domain.OrchestrationModels;
 import com.hydra21.observatory.domain.ScientificOutcome;
 import com.hydra21.observatory.domain.SourceKind;
 import com.hydra21.observatory.domain.Spectrum;
@@ -27,8 +29,10 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
+import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -190,6 +194,60 @@ public class MainController {
     private Label comparisonReportLabel;
 
     @FXML
+    private Tab operationsTab;
+
+    @FXML
+    private TextField herculoidsPathField;
+
+    @FXML
+    private TextField spaceGhostPythonField;
+
+    @FXML
+    private TextField jobsWorkDirField;
+
+    @FXML
+    private TextField jobsTimeoutField;
+
+    @FXML
+    private Label modulesStatusLabel;
+
+    @FXML
+    private TextField iqFilePathField;
+
+    @FXML
+    private TextField jobSampleRateField;
+
+    @FXML
+    private TextField jobFftSizeField;
+
+    @FXML
+    private TextField jobSessionIdField;
+
+    @FXML
+    private TextField jobAnalysisIdField;
+
+    @FXML
+    private ProgressIndicator jobProgressIndicator;
+
+    @FXML
+    private Button runPipelineButton;
+
+    @FXML
+    private Button cancelJobButton;
+
+    @FXML
+    private Label activeJobStatusLabel;
+
+    @FXML
+    private Button openJobAnalysisButton;
+
+    @FXML
+    private ListView<OrchestrationModels.ProcessJobRecord> jobsListView;
+
+    @FXML
+    private TextArea jobLogTextArea;
+
+    @FXML
     private LineChart<Number, Number> spectrumChart;
 
     @FXML
@@ -257,12 +315,20 @@ public class MainController {
     private CatalogService catalogService;
     private ObservationHistoryService observationHistoryService;
     private SpectrumComparisonService spectrumComparisonService;
+    private JobCoordinator jobCoordinator;
     private boolean updatingCatalogSelection = false;
     private int currentHistoryPageIndex = 0;
     private int historyPageSize = 15;
     private long activeDetailRequestId = 0L;
     private long activeComparisonRequestId = 0L;
     private SpectrumComparisonService.LoadedComparison lastLoadedComparison;
+
+    // Executor separado para jobs externos de longa duração, mantendo visualização e histórico 100% responsivos.
+    private final ExecutorService jobExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "observatory-job-runner");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     // Executor dedicado em thread daemon para I/O, cálculo SHA-256 e validação sem travar a UI.
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(runnable -> {
@@ -305,6 +371,16 @@ public class MainController {
                 spectrumComparisonService,
                 "spectrumComparisonService não pode ser nulo"
         );
+    }
+
+    public void setJobCoordinator(JobCoordinator jobCoordinator) {
+        this.jobCoordinator = Objects.requireNonNull(jobCoordinator, "jobCoordinator não pode ser nulo");
+    }
+
+    public void selectOperationsTab() {
+        if (mainTabPane != null && operationsTab != null) {
+            mainTabPane.getSelectionModel().select(operationsTab);
+        }
     }
 
     /**
@@ -357,6 +433,7 @@ public class MainController {
 
         configureCatalogListView();
         configureComparisonControls();
+        configureOperationsControls();
         clearDisplayedDataset("Pronto. Selecione um espectro spectrum/v1, pacote analysis/1 ou item do catálogo.");
         hideInfo();
         hideError();
@@ -1115,6 +1192,276 @@ public class MainController {
         return sb.toString().trim();
     }
 
+    private void configureOperationsControls() {
+        jobsListView.setPlaceholder(new Label("Nenhum job registrado."));
+        jobsListView.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(OrchestrationModels.ProcessJobRecord item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    String exitStr = item.exitCode().map(c -> "exit=" + c).orElse("exit=—");
+                    setText(item.jobId() + " [" + item.jobStatus() + " · " + exitStr + "]\n"
+                            + item.jobType() + " · sessão=" + item.sessionId().orElse("—")
+                            + " · análise=" + item.analysisId().orElse("—"));
+                }
+            }
+        });
+        jobsListView.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            boolean canOpen = newVal != null
+                    && newVal.jobStatus() == OrchestrationModels.JobStatus.SUCCEEDED
+                    && newVal.analysisId().isPresent();
+            openJobAnalysisButton.setDisable(!canOpen);
+            if (newVal != null) {
+                loadJobLogExcerptAsync(Path.of(newVal.logFilePath()), newVal);
+            }
+        });
+    }
+
+    public void loadOperationsStateAsync() {
+        if (jobCoordinator == null) {
+            return;
+        }
+        Task<OperationsSnapshot> task = new Task<>() {
+            @Override
+            protected OperationsSnapshot call() {
+                OrchestrationModels.ModulesConfig cfg = jobCoordinator.loadConfig();
+                List<OrchestrationModels.ModuleCheckResult> checks = jobCoordinator.checkModules(cfg);
+                List<OrchestrationModels.ProcessJobRecord> jobs = jobCoordinator.listRecentJobs(50);
+                return new OperationsSnapshot(cfg, checks, jobs);
+            }
+        };
+        task.setOnSucceeded(event -> {
+            OperationsSnapshot snap = task.getValue();
+            herculoidsPathField.setText(snap.config().herculoidsExecutable());
+            spaceGhostPythonField.setText(snap.config().spaceGhostPythonExecutable());
+            jobsWorkDirField.setText(snap.config().workspaceOutputDir());
+            jobsTimeoutField.setText(String.valueOf(snap.config().defaultTimeoutSeconds()));
+            modulesStatusLabel.setText(formatModuleChecks(snap.checks()));
+            jobsListView.getItems().setAll(snap.jobs());
+        });
+        ioExecutor.submit(task);
+    }
+
+    @FXML
+    private void handleSaveModulesConfig() {
+        if (jobCoordinator == null) {
+            return;
+        }
+        OrchestrationModels.ModulesConfig cfg = readModulesConfigFromUi();
+        Task<Void> task = new Task<>() {
+            @Override
+            protected Void call() {
+                jobCoordinator.saveConfig(cfg);
+                return null;
+            }
+        };
+        task.setOnSucceeded(e -> showInfo("Configuração dos módulos salva localmente."));
+        task.setOnFailed(e -> showError("Erro ao salvar configuração: " + task.getException().getMessage()));
+        ioExecutor.submit(task);
+    }
+
+    @FXML
+    private void handleCheckModules() {
+        if (jobCoordinator == null) {
+            return;
+        }
+        OrchestrationModels.ModulesConfig cfg = readModulesConfigFromUi();
+        modulesStatusLabel.setText("Verificando executáveis e versões...");
+        Task<List<OrchestrationModels.ModuleCheckResult>> task = new Task<>() {
+            @Override
+            protected List<OrchestrationModels.ModuleCheckResult> call() {
+                jobCoordinator.saveConfig(cfg);
+                return jobCoordinator.checkModules(cfg);
+            }
+        };
+        task.setOnSucceeded(e -> modulesStatusLabel.setText(formatModuleChecks(task.getValue())));
+        task.setOnFailed(e -> modulesStatusLabel.setText("Erro ao verificar módulos: " + task.getException().getMessage()));
+        ioExecutor.submit(task);
+    }
+
+    @FXML
+    private void handleBrowseIqFile() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Selecionar arquivo I/Q bruto (CU8)");
+        chooser.getExtensionFilters().addAll(
+                new FileChooser.ExtensionFilter("Arquivos I/Q (*.iq, *.cu8, *.sigmf-data)", "*.iq", "*.cu8", "*.sigmf-data"),
+                new FileChooser.ExtensionFilter("Todos os arquivos (*.*)", "*.*")
+        );
+        Window window = iqFilePathField.getScene() != null ? iqFilePathField.getScene().getWindow() : null;
+        File file = chooser.showOpenDialog(window);
+        if (file != null) {
+            iqFilePathField.setText(file.getAbsolutePath());
+        }
+    }
+
+    @FXML
+    private void handleRunPipelineJob() {
+        if (jobCoordinator == null) {
+            return;
+        }
+        String iqRaw = iqFilePathField.getText();
+        if (iqRaw == null || iqRaw.isBlank()) {
+            showError("Selecione um arquivo I/Q antes de iniciar o pipeline.");
+            return;
+        }
+        double sampleRate;
+        int fftSize;
+        try {
+            sampleRate = Double.parseDouble(jobSampleRateField.getText().trim());
+            fftSize = Integer.parseInt(jobFftSizeField.getText().trim());
+        } catch (NumberFormatException e) {
+            showError("Taxa de amostragem ou tamanho FFT inválidos.");
+            return;
+        }
+
+        OrchestrationModels.ModulesConfig cfg = readModulesConfigFromUi();
+        String sessionId = jobSessionIdField.getText();
+        String analysisId = jobAnalysisIdField.getText();
+
+        runPipelineButton.setDisable(true);
+        cancelJobButton.setDisable(false);
+        jobProgressIndicator.setVisible(true);
+        jobProgressIndicator.setManaged(true);
+        activeJobStatusLabel.setText("Executando pipeline (progresso indeterminado — aguardando módulos externos)...");
+        jobLogTextArea.setText("Iniciando execução orquestrada...");
+
+        Task<OrchestrationModels.JobExecutionOutcome> jobTask = new Task<>() {
+            @Override
+            protected OrchestrationModels.JobExecutionOutcome call() {
+                jobCoordinator.saveConfig(cfg);
+                return jobCoordinator.runReplayAndAnalysisPipeline(
+                        cfg, Path.of(iqRaw.trim()), sampleRate, sessionId, analysisId, fftSize, Optional.empty()
+                );
+            }
+        };
+
+        jobTask.setOnSucceeded(e -> {
+            resetJobRunningUi();
+            OrchestrationModels.JobExecutionOutcome outcome = jobTask.getValue();
+            OrchestrationModels.ProcessJobRecord rec = outcome.job();
+            activeJobStatusLabel.setText("Job " + rec.jobId() + " finalizado: " + rec.jobStatus()
+                    + rec.failureReason().map(r -> " — " + r).orElse(""));
+            jobLogTextArea.setText(outcome.logExcerpt());
+            refreshJobsListAsync();
+            refreshCatalogAsync();
+            if (rec.jobStatus() == OrchestrationModels.JobStatus.SUCCEEDED && rec.analysisId().isPresent()) {
+                showInfo("Pipeline concluído e análise '" + rec.analysisId().get() + "' catalogada com sucesso.");
+            } else if (rec.jobStatus() != OrchestrationModels.JobStatus.SUCCEEDED) {
+                showError("Job " + rec.jobId() + " terminou com estado " + rec.jobStatus()
+                        + rec.failureReason().map(r -> ": " + r).orElse(""));
+            }
+        });
+
+        jobTask.setOnFailed(e -> {
+            resetJobRunningUi();
+            Throwable err = jobTask.getException();
+            String msg = err != null ? err.getMessage() : "falha inesperada";
+            activeJobStatusLabel.setText("Falha ao iniciar job: " + msg);
+            showError("Falha na orquestração: " + msg);
+            refreshJobsListAsync();
+        });
+
+        jobExecutor.submit(jobTask);
+    }
+
+    @FXML
+    private void handleCancelActiveJob() {
+        if (jobCoordinator != null && jobCoordinator.cancelActiveJob()) {
+            activeJobStatusLabel.setText("Cancelamento cooperativo solicitado (SIGTERM)...");
+        }
+    }
+
+    @FXML
+    private void handleOpenSelectedJobAnalysis() {
+        OrchestrationModels.ProcessJobRecord sel = jobsListView.getSelectionModel().getSelectedItem();
+        if (sel != null && sel.analysisId().isPresent() && catalogService != null) {
+            if (mainTabPane != null) {
+                mainTabPane.getSelectionModel().selectFirst();
+            }
+            openCatalogedAnalysisAsync(sel.analysisId().get());
+        }
+    }
+
+    private void refreshJobsListAsync() {
+        if (jobCoordinator == null) {
+            return;
+        }
+        Task<List<OrchestrationModels.ProcessJobRecord>> task = new Task<>() {
+            @Override
+            protected List<OrchestrationModels.ProcessJobRecord> call() {
+                return jobCoordinator.listRecentJobs(50);
+            }
+        };
+        task.setOnSucceeded(e -> jobsListView.getItems().setAll(task.getValue()));
+        ioExecutor.submit(task);
+    }
+
+    private void loadJobLogExcerptAsync(Path logFile, OrchestrationModels.ProcessJobRecord rec) {
+        Task<String> task = new Task<>() {
+            @Override
+            protected String call() {
+                String header = "Job: " + rec.jobId() + " | Estado: " + rec.jobStatus()
+                        + " | Exit: " + rec.exitCode().map(String::valueOf).orElse("—") + "\n"
+                        + "Início: " + rec.startedAtUtc().orElse("—") + " | Fim: " + rec.endedAtUtc().orElse("—") + "\n"
+                        + rec.failureReason().map(r -> "Motivo: " + r + "\n").orElse("")
+                        + "----------------------------------------\n";
+                if (!Files.exists(logFile)) {
+                    return header + "(arquivo de log indisponível)";
+                }
+                try {
+                    byte[] bytes = Files.readAllBytes(logFile);
+                    int max = Math.min(bytes.length, 8192);
+                    return header + new String(bytes, bytes.length - max, max, java.nio.charset.StandardCharsets.UTF_8);
+                } catch (Exception e) {
+                    return header + "(erro ao ler log: " + e.getMessage() + ")";
+                }
+            }
+        };
+        task.setOnSucceeded(e -> jobLogTextArea.setText(task.getValue()));
+        ioExecutor.submit(task);
+    }
+
+    private void resetJobRunningUi() {
+        runPipelineButton.setDisable(false);
+        cancelJobButton.setDisable(true);
+        jobProgressIndicator.setVisible(false);
+        jobProgressIndicator.setManaged(false);
+    }
+
+    private OrchestrationModels.ModulesConfig readModulesConfigFromUi() {
+        int timeout = 120;
+        try {
+            timeout = Math.max(5, Integer.parseInt(jobsTimeoutField.getText().trim()));
+        } catch (NumberFormatException ignored) {
+            // Mantém 120s.
+        }
+        return new OrchestrationModels.ModulesConfig(
+                herculoidsPathField.getText(),
+                spaceGhostPythonField.getText(),
+                jobsWorkDirField.getText(),
+                timeout
+        );
+    }
+
+    private static String formatModuleChecks(List<OrchestrationModels.ModuleCheckResult> checks) {
+        StringBuilder sb = new StringBuilder();
+        for (OrchestrationModels.ModuleCheckResult c : checks) {
+            sb.append(c.moduleName()).append(": [").append(c.availability().displayLabel().toUpperCase()).append("] ")
+                    .append(c.versionInfo().map(v -> v + " — ").orElse(""))
+                    .append(c.detail()).append("\n");
+        }
+        return sb.toString().trim();
+    }
+
+    private record OperationsSnapshot(
+            OrchestrationModels.ModulesConfig config,
+            List<OrchestrationModels.ModuleCheckResult> checks,
+            List<OrchestrationModels.ProcessJobRecord> jobs
+    ) {
+    }
+
     private record CatalogImportUiPayload(
             CatalogModels.ImportResult result,
             List<CatalogModels.CatalogAnalysisEntry> allEntries,
@@ -1185,6 +1532,7 @@ public class MainController {
      */
     public void shutdown() {
         ioExecutor.shutdownNow();
+        jobExecutor.shutdownNow();
     }
 
     private void renderSpectrumV1(Spectrum spectrum, Path filePath) {

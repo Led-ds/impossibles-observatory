@@ -31,7 +31,8 @@ public class SqliteSchemaMigrator {
 
     private static final List<MigrationSpec> MIGRATIONS = List.of(
             new MigrationSpec(1, "initial_catalog_schema", "/db/migration/V001__initial_catalog_schema.sql"),
-            new MigrationSpec(2, "add_ingestion_modality_and_provenance", "/db/migration/V002__add_ingestion_modality_and_provenance.sql")
+            new MigrationSpec(2, "add_ingestion_modality_and_provenance", "/db/migration/V002__add_ingestion_modality_and_provenance.sql"),
+            new MigrationSpec(3, "create_process_job", "/db/migration/V003__create_process_job.sql")
     );
 
     private final SqliteConnectionFactory connectionFactory;

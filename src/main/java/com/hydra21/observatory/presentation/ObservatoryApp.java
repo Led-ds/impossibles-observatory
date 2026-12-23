@@ -1,6 +1,7 @@
 package com.hydra21.observatory.presentation;
 
 import com.hydra21.observatory.application.CatalogService;
+import com.hydra21.observatory.application.JobCoordinator;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
 import com.hydra21.observatory.application.ObservationHistoryService;
@@ -8,9 +9,12 @@ import com.hydra21.observatory.application.SpectrumComparisonService;
 import com.hydra21.observatory.infrastructure.AnalysisPackageReader;
 import com.hydra21.observatory.infrastructure.JsonSpectrumRepository;
 import com.hydra21.observatory.infrastructure.LocalArtifactStore;
+import com.hydra21.observatory.infrastructure.LocalProcessAdapter;
 import com.hydra21.observatory.infrastructure.ObservatoryStorageConfig;
+import com.hydra21.observatory.infrastructure.PropertiesModuleConfigStore;
 import com.hydra21.observatory.infrastructure.SqliteCatalogRepository;
 import com.hydra21.observatory.infrastructure.SqliteConnectionFactory;
+import com.hydra21.observatory.infrastructure.SqliteProcessJobRepository;
 import com.hydra21.observatory.infrastructure.SqliteSchemaMigrator;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
@@ -74,6 +78,13 @@ public class ObservatoryApp extends Application {
         catalogService.reconcileOnStartup();
         ObservationHistoryService historyService = new ObservationHistoryService(catalogRepository, artifactStore);
         SpectrumComparisonService comparisonService = new SpectrumComparisonService(catalogRepository, catalogService);
+        JobCoordinator jobCoordinator = new JobCoordinator(
+                new LocalProcessAdapter(),
+                new SqliteProcessJobRepository(connectionFactory),
+                catalogService,
+                new PropertiesModuleConfigStore(storageConfig.rootDirectory())
+        );
+        jobCoordinator.reconcileInterruptedJobsOnStartup();
 
         mainController = loader.getController();
         mainController.setLoadSpectrumUseCase(loadSpectrumUseCase);
@@ -81,6 +92,7 @@ public class ObservatoryApp extends Application {
         mainController.setCatalogService(catalogService);
         mainController.setObservationHistoryService(historyService);
         mainController.setSpectrumComparisonService(comparisonService);
+        mainController.setJobCoordinator(jobCoordinator);
 
         Scene scene = new Scene(root, 1400, 820);
         URL cssUrl = getClass().getResource(CSS_RESOURCE);
@@ -95,6 +107,11 @@ public class ObservatoryApp extends Application {
         primaryStage.show();
 
         mainController.refreshCatalogAsync();
+        mainController.loadOperationsStateAsync();
+
+        if (resolveRawNamedParam("tab").map("operations"::equalsIgnoreCase).orElse(false)) {
+            mainController.selectOperationsTab();
+        }
 
         Optional<String> compareArg = resolveRawNamedParam("compare");
         if (compareArg.isPresent() && compareArg.get().contains(",")) {

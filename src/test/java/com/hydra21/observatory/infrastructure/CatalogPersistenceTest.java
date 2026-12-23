@@ -61,7 +61,7 @@ class CatalogPersistenceTest {
         SqliteConnectionFactory factory = new SqliteConnectionFactory(dbPath);
         SqliteSchemaMigrator migrator = new SqliteSchemaMigrator(factory);
 
-        assertEquals(2, migrator.migrate(), "Primeira execução deve aplicar V001 e V002");
+        assertEquals(3, migrator.migrate(), "Primeira execução deve aplicar V001, V002 e V003");
         assertEquals(0, migrator.migrate(), "Reexecução deve ser idempotente");
         assertTrue(Files.isRegularFile(dbPath));
 

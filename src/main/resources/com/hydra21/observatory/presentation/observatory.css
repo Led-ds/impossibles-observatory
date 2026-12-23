@@ -283,6 +283,13 @@
     -fx-font-weight: bold;
 }
 
+.job-log-area {
+    -fx-control-inner-background: #0b1118;
+    -fx-text-fill: #cbd5e1;
+    -fx-font-family: "Monospace";
+    -fx-font-size: 11px;
+}
+
 .error-banner {
     -fx-background-color: #3a1419;
     -fx-border-color: transparent transparent #b91c1c transparent;

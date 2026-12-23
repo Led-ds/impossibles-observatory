@@ -10,10 +10,12 @@
 <?import javafx.scene.control.ListView?>
 <?import javafx.scene.control.MenuButton?>
 <?import javafx.scene.control.MenuItem?>
+<?import javafx.scene.control.ProgressIndicator?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.Separator?>
 <?import javafx.scene.control.Tab?>
 <?import javafx.scene.control.TabPane?>
+<?import javafx.scene.control.TextArea?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.control.TitledPane?>
 <?import javafx.scene.layout.BorderPane?>
@@ -261,6 +263,69 @@
                                     </content>
                                 </ScrollPane>
                             </VBox>
+                        </VBox>
+                    </content>
+                </Tab>
+
+                <Tab fx:id="operationsTab" text="Operações &amp; Jobs">
+                    <content>
+                        <VBox spacing="10" styleClass="chart-container">
+                            <padding>
+                                <Insets top="12" right="14" bottom="12" left="14"/>
+                            </padding>
+
+                            <VBox spacing="6" styleClass="metric-card">
+                                <HBox alignment="CENTER_LEFT" spacing="8">
+                                    <Label text="CONFIGURAÇÃO DOS MÓDULOS EXTERNOS" styleClass="section-header"/>
+                                    <Region HBox.hgrow="ALWAYS"/>
+                                    <Button fx:id="saveModulesConfigButton" text="Salvar Config" onAction="#handleSaveModulesConfig" styleClass="small-secondary-button"/>
+                                    <Button fx:id="checkModulesButton" text="Verificar Módulos" onAction="#handleCheckModules" styleClass="small-primary-button"/>
+                                </HBox>
+                                <HBox spacing="6">
+                                    <TextField fx:id="herculoidsPathField" promptText="Executável Herculoids-Capture (C++)..." HBox.hgrow="ALWAYS" styleClass="filter-input"/>
+                                    <TextField fx:id="spaceGhostPythonField" promptText="Python do SpaceGhost-Spectrum (.venv/bin/python)..." HBox.hgrow="ALWAYS" styleClass="filter-input"/>
+                                </HBox>
+                                <HBox spacing="6">
+                                    <TextField fx:id="jobsWorkDirField" promptText="Diretório de trabalho/saída dos jobs..." HBox.hgrow="ALWAYS" styleClass="filter-input"/>
+                                    <TextField fx:id="jobsTimeoutField" prefWidth="110" promptText="Timeout (s)" text="120" styleClass="filter-input"/>
+                                </HBox>
+                                <Label fx:id="modulesStatusLabel" text="Configure os executáveis e clique em &quot;Verificar Módulos&quot;." wrapText="true" styleClass="metric-value-small"/>
+                            </VBox>
+
+                            <VBox spacing="6" styleClass="metric-card">
+                                <Label text="EXECUTAR PIPELINE LOCAL (REPLAY C++ → ANÁLISE PYTHON → CATÁLOGO)" styleClass="section-header"/>
+                                <HBox spacing="6" alignment="CENTER_LEFT">
+                                    <TextField fx:id="iqFilePathField" promptText="Arquivo I/Q (.iq / .cu8)..." HBox.hgrow="ALWAYS" styleClass="filter-input"/>
+                                    <Button fx:id="browseIqButton" text="Selecionar I/Q" onAction="#handleBrowseIqFile" styleClass="small-secondary-button"/>
+                                </HBox>
+                                <HBox spacing="6" alignment="CENTER_LEFT">
+                                    <TextField fx:id="jobSampleRateField" prefWidth="130" promptText="Sample rate (Hz)" text="16000" styleClass="filter-input"/>
+                                    <TextField fx:id="jobFftSizeField" prefWidth="100" promptText="FFT size" text="256" styleClass="filter-input"/>
+                                    <TextField fx:id="jobSessionIdField" prefWidth="170" promptText="session_id (opcional)" styleClass="filter-input"/>
+                                    <TextField fx:id="jobAnalysisIdField" prefWidth="170" promptText="analysis_id (opcional)" styleClass="filter-input"/>
+                                    <Region HBox.hgrow="ALWAYS"/>
+                                    <ProgressIndicator fx:id="jobProgressIndicator" prefWidth="20" prefHeight="20" visible="false" managed="false"/>
+                                    <Button fx:id="runPipelineButton" text="Executar Pipeline" onAction="#handleRunPipelineJob" styleClass="small-primary-button"/>
+                                    <Button fx:id="cancelJobButton" text="Cancelar" onAction="#handleCancelActiveJob" disable="true" styleClass="small-secondary-button"/>
+                                </HBox>
+                                <Label fx:id="activeJobStatusLabel" text="Nenhuma execução ativa." styleClass="status-hint"/>
+                            </VBox>
+
+                            <HBox spacing="10" VBox.vgrow="ALWAYS">
+                                <VBox spacing="6" prefWidth="360" styleClass="metric-card">
+                                    <HBox alignment="CENTER_LEFT" spacing="6">
+                                        <Label text="HISTÓRICO DE JOBS" styleClass="section-header"/>
+                                        <Region HBox.hgrow="ALWAYS"/>
+                                        <Button fx:id="openJobAnalysisButton" text="Abrir Análise" onAction="#handleOpenSelectedJobAnalysis" disable="true" styleClass="small-primary-button"/>
+                                    </HBox>
+                                    <ListView fx:id="jobsListView" VBox.vgrow="ALWAYS" styleClass="catalog-list"/>
+                                </VBox>
+
+                                <VBox spacing="6" HBox.hgrow="ALWAYS" styleClass="metric-card">
+                                    <Label text="LOG DA EXECUÇÃO (LIMITADO)" styleClass="section-header"/>
+                                    <TextArea fx:id="jobLogTextArea" editable="false" wrapText="true" VBox.vgrow="ALWAYS" styleClass="job-log-area"/>
+                                </VBox>
+                            </HBox>
                         </VBox>
                     </content>
                 </Tab>
