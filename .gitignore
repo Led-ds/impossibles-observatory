@@ -45,6 +45,14 @@ tmp/
 *.p12
 *.jks
 local.properties
+modules.properties
+
+# Empacotamento / binários locais (jpackage)
+dist/
+build-jpackage/
+*.deb
+*.rpm
+*.AppImage
 
 # IDEs
 .idea/

@@ -30,12 +30,16 @@ impossibles-observatory/
 │   ├── acceptance-and-backlog.md
 │   ├── homologation-IO-001V.md
 │   ├── homologation-IO-001C.md
+│   ├── homologation-IO-006.md
 │   └── adr/
 │       ├── ADR-0001-arquitetura-em-camadas-javafx.md
 │       ├── ADR-0002-contrato-provisorio-spectrum-v1.md
 │       ├── ADR-0003-estrategia-concorrencia-e-falhas-ui.md
 │       ├── ADR-0004-harmonizacao-contrato-spectrum-v1.md
-│       └── ADR-0005-suporte-contrato-analysis-v1-e-pacote-java.md
+│       ├── ADR-0005-suporte-contrato-analysis-v1-e-pacote-java.md
+│       ├── ADR-0006-catalogo-persistente-sqlite-e-recuperacao.md
+│       ├── ADR-0007-historico-paginado-e-comparacao-lado-a-lado.md
+│       └── ADR-0008-orquestracao-processos-locais-e-process-job.md
 ├── fixtures/
 │   ├── synthetic-spectrum-with-candidate.json
 │   ├── synthetic-spectrum-no-candidate.json
@@ -44,7 +48,9 @@ impossibles-observatory/
 │   └── spectrum-v1.schema.json
 └── src/
     ├── main/java/com/hydra21/observatory/{domain,application,infrastructure,presentation}/
-    ├── main/resources/com/hydra21/observatory/presentation/{main-view.fxml,observatory.css}
+    ├── main/resources/
+    │   ├── com/hydra21/observatory/presentation/{main-view.fxml,observatory.css}
+    │   └── db/migration/{V001__initial_catalog_schema.sql,V002__add_ingestion_modality_and_provenance.sql,V003__create_process_job.sql}
     └── test/java/com/hydra21/observatory/{domain,application,infrastructure,presentation}/
 ```
 
@@ -89,7 +95,15 @@ mvn javafx:run -Djavafx.args="--analysis=/caminho/para/pacote-analysis-v1"
   - `artifacts/.staging/`: área temporária de importação reconciliada automaticamente na inicialização.
 - **Backup consistente:** feche a aplicação (ou aguarde término de importações), faça checkpoint do WAL (`sqlite3 catalog.db "PRAGMA wal_checkpoint(TRUNCATE);"`) e arquive **juntos** `catalog.db` e `artifacts/packages/` no mesmo snapshot.
 
+## Versões dos Módulos Irmãos Utilizadas na Homologação Integrada (IO-006)
+
+- **Herculoids-Capture (C++):** `HC-003 / capture/1` (`main`, replay + `verify`).
+- **SpaceGhost-Spectrum (Python):** `0.1.0` em Python `3.10.12` (`main` @ `8dbc1d2`, SG-004.2, `analyze-scientific`).
+- Relatório detalhado com comandos, IDs de sessão/análise e hashes `SHA-256` em [docs/homologation-IO-006.md](docs/homologation-IO-006.md).
+
 ## Documentação de Referência e Limitações Atuais
 
 - O Caderno Técnico (`RA21-CT-003`, v0.1.0) está disponível em [docs/Impossibles-Observatory_Caderno_Tecnico_v0.1.0.md](docs/Impossibles-Observatory_Caderno_Tecnico_v0.1.0.md); o Documento Mestre (`RA21-DM-001`) permanece ausente localmente neste diretório.
-- Operação 100% offline, sem histórico avançado/filtros (`IO-003`), comparação de espectros (`IO-004`), orquestração de processos externos (`IO-005`), Spring Boot, API web ou recálculo científico.
+- Operação 100% offline, sem Spring Boot, API web, nuvem, hardware SDR físico ou recálculo científico no Java.
+- A homologação integrada foi conduzida exclusivamente com sinais I/Q sintéticos em Linux `x86_64` e **não** representa confirmação física de hidrogênio neutro (HI 21 cm) nem valida portabilidade para macOS/Windows.
+- Comparação visual restrita ao modo lado a lado (sem sobreposição no mesmo gráfico); contrato `analysis/1` permanece como proposto até ratificação formal conjunta; uso da flag `--reprocess-of` exige que a análise anterior resida no mesmo `--output-dir`.
