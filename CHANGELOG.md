@@ -2,6 +2,18 @@
 
 Todas as entregas relevantes comprovadas deste projeto são registradas neste arquivo.
 
+## [0.5.0-IO-004] — 2026-12-23
+### Adicionado
+- Comparação documental e visual lado a lado (A × B) de duas análises do catálogo (`SpectrumComparisonService`, `ComparisonModels` e aba `Comparação Lado a Lado (A × B)` na interface JavaFX), sem sobreposição e sem recálculo/normalização/interpolação.
+- Avaliação explícita de compatibilidade de unidades (`dB` relativos vs. `normalized_iq_power_per_hz`), contratos (`spectrum/v1` vs. `analysis/1`), eixos, parâmetros de processamento (FFT, resolução, taxa de amostragem, janela, integração/`valid_windows`), apontamento (ressalva de indisponibilidade), estados `INCONCLUSIVE`/`FAILED`/`DEGRADED` e metadados ausentes.
+- Sincronização explícita de eixo Y habilitada exclusivamente quando as unidades e contratos são compatíveis; proteção contra trocas rápidas (`activeComparisonRequestId`) e preservação integral de máscaras `is_valid`.
+- `ADR-0007` documentando hardening pós-publicação (`V002`), histórico paginado (`IO-003`) e comparação lado a lado (`IO-004`).
+
+## [0.4.0-IO-003] — 2026-12-23
+### Adicionado
+- Hardening de `IO-002.B`: migração `V002__add_ingestion_modality_and_provenance.sql` (separando `ingestion_modality` da origem declarada), protocolo `.pending-<txId>.tx` com verificação de PID vivo para recuperação pós-publicação após encerramento abrupto real, relato de pacotes não rastreados sem remoção automática e `CatalogHardeningTest`.
+- Histórico de observações (`ObservationHistoryService`, `HistoryModels`): filtros combináveis (sessão, análise, origem, modalidade, contrato, estado operacional, resultado científico, período de importação), ordenação, paginação SQLite (`LIMIT`/`OFFSET`), painel de detalhes com datas distintas (aquisição, processamento, importação) e verificação individual de integridade dos artefatos (`OK`, `MISSING`, `TAMPERED`) sem exclusão definitiva.
+
 ## [0.3.0-IO-002.B] — 2026-12-23
 ### Adicionado
 - Catálogo persistente local em SQLite (`org.xerial:sqlite-jdbc:3.47.1.0`) usando JDBC puro (`PreparedStatement`, `try-with-resources`), `PRAGMA foreign_keys = ON`, modo WAL e migrações SQL versionadas (`SqliteSchemaMigrator` + `V001__initial_catalog_schema.sql`).

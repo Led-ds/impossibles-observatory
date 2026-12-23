@@ -5,8 +5,10 @@ import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
 import com.hydra21.observatory.application.LoadedDataset;
 import com.hydra21.observatory.application.ObservationHistoryService;
+import com.hydra21.observatory.application.SpectrumComparisonService;
 import com.hydra21.observatory.domain.AnalysisPackage;
 import com.hydra21.observatory.domain.CatalogModels;
+import com.hydra21.observatory.domain.ComparisonModels;
 import com.hydra21.observatory.domain.FrequencyAxisKind;
 import com.hydra21.observatory.domain.HistoryModels;
 import com.hydra21.observatory.domain.OperationalStatus;
@@ -19,11 +21,14 @@ import javafx.scene.chart.LineChart;
 import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -143,6 +148,48 @@ public class MainController {
     private Label historyDetailLabel;
 
     @FXML
+    private TabPane mainTabPane;
+
+    @FXML
+    private Tab comparisonTab;
+
+    @FXML
+    private ComboBox<CatalogModels.CatalogAnalysisEntry> compareSelectA;
+
+    @FXML
+    private ComboBox<CatalogModels.CatalogAnalysisEntry> compareSelectB;
+
+    @FXML
+    private CheckBox syncYAxisCheckBox;
+
+    @FXML
+    private Button runCompareButton;
+
+    @FXML
+    private Label comparisonBannerLabel;
+
+    @FXML
+    private LineChart<Number, Number> comparisonChartA;
+
+    @FXML
+    private NumberAxis compareXAxisA;
+
+    @FXML
+    private NumberAxis compareYAxisA;
+
+    @FXML
+    private LineChart<Number, Number> comparisonChartB;
+
+    @FXML
+    private NumberAxis compareXAxisB;
+
+    @FXML
+    private NumberAxis compareYAxisB;
+
+    @FXML
+    private Label comparisonReportLabel;
+
+    @FXML
     private LineChart<Number, Number> spectrumChart;
 
     @FXML
@@ -209,10 +256,13 @@ public class MainController {
     private LoadAnalysisPackageUseCase loadAnalysisPackageUseCase;
     private CatalogService catalogService;
     private ObservationHistoryService observationHistoryService;
+    private SpectrumComparisonService spectrumComparisonService;
     private boolean updatingCatalogSelection = false;
     private int currentHistoryPageIndex = 0;
     private int historyPageSize = 15;
     private long activeDetailRequestId = 0L;
+    private long activeComparisonRequestId = 0L;
+    private SpectrumComparisonService.LoadedComparison lastLoadedComparison;
 
     // Executor dedicado em thread daemon para I/O, cálculo SHA-256 e validação sem travar a UI.
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(runnable -> {
@@ -247,6 +297,13 @@ public class MainController {
         this.observationHistoryService = Objects.requireNonNull(
                 observationHistoryService,
                 "observationHistoryService não pode ser nulo"
+        );
+    }
+
+    public void setSpectrumComparisonService(SpectrumComparisonService spectrumComparisonService) {
+        this.spectrumComparisonService = Objects.requireNonNull(
+                spectrumComparisonService,
+                "spectrumComparisonService não pode ser nulo"
         );
     }
 
@@ -299,6 +356,7 @@ public class MainController {
         }
 
         configureCatalogListView();
+        configureComparisonControls();
         clearDisplayedDataset("Pronto. Selecione um espectro spectrum/v1, pacote analysis/1 ou item do catálogo.");
         hideInfo();
         hideError();
@@ -749,6 +807,7 @@ public class MainController {
         try {
             catalogListView.getItems().setAll(entries);
             catalogCountLabel.setText(String.valueOf(entries.size()));
+            refreshComparisonSelectors(entries);
             if (selectAnalysisId != null) {
                 for (CatalogModels.CatalogAnalysisEntry entry : entries) {
                     if (selectAnalysisId.equals(entry.analysisId())) {
@@ -760,6 +819,300 @@ public class MainController {
         } finally {
             updatingCatalogSelection = false;
         }
+    }
+
+    private void configureComparisonControls() {
+        comparisonChartA.setAnimated(false);
+        comparisonChartA.setCreateSymbols(false);
+        comparisonChartB.setAnimated(false);
+        comparisonChartB.setCreateSymbols(false);
+        compareXAxisA.setForceZeroInRange(false);
+        compareYAxisA.setForceZeroInRange(false);
+        compareXAxisB.setForceZeroInRange(false);
+        compareYAxisB.setForceZeroInRange(false);
+        compareYAxisA.setTickLabelFormatter(yAxis.getTickLabelFormatter());
+        compareYAxisB.setTickLabelFormatter(yAxis.getTickLabelFormatter());
+
+        StringConverter<CatalogModels.CatalogAnalysisEntry> entryConverter = new StringConverter<>() {
+            @Override
+            public String toString(CatalogModels.CatalogAnalysisEntry e) {
+                return e == null ? "" : e.analysisId() + " (" + e.sessionId() + " · " + e.contractVersion() + ")";
+            }
+
+            @Override
+            public CatalogModels.CatalogAnalysisEntry fromString(String s) {
+                return null;
+            }
+        };
+        compareSelectA.setConverter(entryConverter);
+        compareSelectB.setConverter(entryConverter);
+    }
+
+    private void refreshComparisonSelectors(List<CatalogModels.CatalogAnalysisEntry> entries) {
+        CatalogModels.CatalogAnalysisEntry prevA = compareSelectA.getValue();
+        CatalogModels.CatalogAnalysisEntry prevB = compareSelectB.getValue();
+        compareSelectA.getItems().setAll(entries);
+        compareSelectB.getItems().setAll(entries);
+        if (prevA != null) {
+            entries.stream().filter(e -> e.analysisId().equals(prevA.analysisId())).findFirst()
+                    .ifPresent(compareSelectA::setValue);
+        }
+        if (prevB != null) {
+            entries.stream().filter(e -> e.analysisId().equals(prevB.analysisId())).findFirst()
+                    .ifPresent(compareSelectB::setValue);
+        }
+    }
+
+    @FXML
+    private void handleRunComparison() {
+        CatalogModels.CatalogAnalysisEntry a = compareSelectA.getValue();
+        CatalogModels.CatalogAnalysisEntry b = compareSelectB.getValue();
+        if (a == null || b == null) {
+            showComparisonError("Selecione duas análises catalogadas (A e B) para comparar.");
+            return;
+        }
+        compareAnalysesAsync(a.analysisId(), b.analysisId(), false);
+    }
+
+    @FXML
+    private void handleToggleSyncYAxis() {
+        if (lastLoadedComparison != null) {
+            applyComparisonYAxisSync(lastLoadedComparison);
+        }
+    }
+
+    /**
+     * Carrega e compara duas análises do catálogo fora da JavaFX Application Thread,
+     * protegendo contra trocas rápidas e limpando ambos os gráficos em caso de erro.
+     */
+    public void compareAnalysesAsync(String analysisIdA, String analysisIdB, boolean focusComparisonTab) {
+        if (spectrumComparisonService == null) {
+            throw new IllegalStateException("SpectrumComparisonService não configurado no MainController.");
+        }
+        if (focusComparisonTab && mainTabPane != null && comparisonTab != null) {
+            mainTabPane.getSelectionModel().select(comparisonTab);
+        }
+
+        final long compReqId = ++activeComparisonRequestId;
+        runCompareButton.setDisable(true);
+        comparisonBannerLabel.setText("Carregando e verificando integridade de A (" + analysisIdA + ") e B (" + analysisIdB + ")...");
+
+        Task<SpectrumComparisonService.LoadedComparison> task = new Task<>() {
+            @Override
+            protected SpectrumComparisonService.LoadedComparison call() {
+                return spectrumComparisonService.loadAndCompare(analysisIdA, analysisIdB);
+            }
+        };
+
+        task.setOnSucceeded(event -> {
+            if (compReqId != activeComparisonRequestId) {
+                return;
+            }
+            runCompareButton.setDisable(false);
+            SpectrumComparisonService.LoadedComparison loaded = task.getValue();
+            lastLoadedComparison = loaded;
+            renderComparison(loaded);
+        });
+
+        task.setOnFailed(event -> {
+            if (compReqId != activeComparisonRequestId) {
+                return;
+            }
+            runCompareButton.setDisable(false);
+            lastLoadedComparison = null;
+            Throwable err = task.getException();
+            String msg = (err != null && err.getMessage() != null && !err.getMessage().isBlank())
+                    ? err.getMessage()
+                    : "Falha ao carregar análises para comparação.";
+            showComparisonError(msg);
+        });
+
+        ioExecutor.submit(task);
+    }
+
+    private void renderComparison(SpectrumComparisonService.LoadedComparison loaded) {
+        ComparisonModels.ComparisonReport report = loaded.report();
+        renderDatasetIntoChart(loaded.datasetA(), comparisonChartA, compareXAxisA, compareYAxisA, "A");
+        renderDatasetIntoChart(loaded.datasetB(), comparisonChartB, compareXAxisB, compareYAxisB, "B");
+
+        syncYAxisCheckBox.setDisable(!report.canSynchronizeYAxis());
+        if (!report.canSynchronizeYAxis()) {
+            syncYAxisCheckBox.setSelected(false);
+        }
+        applyComparisonYAxisSync(loaded);
+
+        comparisonBannerLabel.getStyleClass().removeAll(
+                "comparison-banner-neutral", "comparison-banner-ok",
+                "comparison-banner-warn", "comparison-banner-incompatible"
+        );
+        String bannerStyle = switch (report.level()) {
+            case COMPATIBLE_SCALES -> "comparison-banner-ok";
+            case COMPATIBLE_SCALES_WITH_DIFFERENCES -> "comparison-banner-warn";
+            case INCOMPATIBLE_SCALES -> "comparison-banner-incompatible";
+        };
+        comparisonBannerLabel.getStyleClass().add(bannerStyle);
+        String syncHint = report.canSynchronizeYAxis()
+                ? (syncYAxisCheckBox.isSelected() ? " · Eixo Y sincronizado explicitamente." : " · Eixos Y independentes (sincronização disponível).")
+                : " · Sincronização de eixo Y bloqueada (escalas/unidades incompatíveis).";
+        comparisonBannerLabel.setText(report.level().displayLabel() + syncHint);
+
+        comparisonReportLabel.setText(formatComparisonReport(report));
+    }
+
+    private void applyComparisonYAxisSync(SpectrumComparisonService.LoadedComparison loaded) {
+        if (!loaded.report().canSynchronizeYAxis() || !syncYAxisCheckBox.isSelected()) {
+            compareYAxisA.setAutoRanging(true);
+            compareYAxisB.setAutoRanging(true);
+            return;
+        }
+        double[] rangeA = computeDatasetYRange(loaded.datasetA());
+        double[] rangeB = computeDatasetYRange(loaded.datasetB());
+        double min = Math.min(rangeA[0], rangeB[0]);
+        double max = Math.max(rangeA[1], rangeB[1]);
+        double span = Math.max(max - min, Math.abs(max) * 0.1);
+        double pad = span > 0.0 ? span * 0.08 : 1e-6;
+        double lower = min - pad;
+        double upper = max + pad;
+        double tick = (upper - lower) / 6.0;
+
+        compareYAxisA.setAutoRanging(false);
+        compareYAxisA.setLowerBound(lower);
+        compareYAxisA.setUpperBound(upper);
+        compareYAxisA.setTickUnit(tick);
+
+        compareYAxisB.setAutoRanging(false);
+        compareYAxisB.setLowerBound(lower);
+        compareYAxisB.setUpperBound(upper);
+        compareYAxisB.setTickUnit(tick);
+    }
+
+    private static double[] computeDatasetYRange(LoadedDataset dataset) {
+        return switch (dataset) {
+            case LoadedDataset.SpectrumV1 s -> new double[]{s.spectrum().minPowerDb(), s.spectrum().maxPowerDb()};
+            case LoadedDataset.AnalysisV1 a -> new double[]{
+                    a.analysisPackage().minValidSpectralValue(),
+                    a.analysisPackage().maxValidSpectralValue()
+            };
+        };
+    }
+
+    private void renderDatasetIntoChart(
+            LoadedDataset dataset,
+            LineChart<Number, Number> chart,
+            NumberAxis xAx,
+            NumberAxis yAx,
+            String sideLabel
+    ) {
+        chart.getData().clear();
+        switch (dataset) {
+            case LoadedDataset.SpectrumV1 s -> {
+                Spectrum spec = s.spectrum();
+                chart.setTitle(sideLabel + ": " + spec.sessionId() + " (spectrum/v1 · " + spec.sourceKind().displayLabel() + ")");
+                xAx.setLabel("Frequência relativa (Hz)");
+                yAx.setLabel("Potência relativa (dB)");
+
+                XYChart.Series<Number, Number> series = new XYChart.Series<>();
+                series.setName("dB rel. mediana (" + spec.sourceKind().displayLabel() + ")");
+                for (int i = 0; i < spec.offsetHz().size(); i++) {
+                    series.getData().add(new XYChart.Data<>(spec.offsetHz().get(i), spec.powerDbRelative().get(i)));
+                }
+                chart.getData().add(series);
+                applySeriesStyle(series, "series-spectrum");
+
+                if (spec.hasCandidate()) {
+                    double x = spec.candidateOffsetHz().orElseThrow();
+                    double margin = Math.max(0.5, (spec.maxPowerDb() - spec.minPowerDb()) * 0.08);
+                    XYChart.Series<Number, Number> marker = new XYChart.Series<>();
+                    marker.setName("Candidato (" + SpectrumFormatter.formatCandidateOffset(spec.candidateOffsetHz()) + ")");
+                    marker.getData().add(new XYChart.Data<>(x, spec.minPowerDb() - margin));
+                    marker.getData().add(new XYChart.Data<>(x, spec.maxPowerDb() + margin));
+                    chart.getData().add(marker);
+                    applySeriesStyle(marker, "series-candidate");
+                }
+            }
+            case LoadedDataset.AnalysisV1 a -> {
+                AnalysisPackage pkg = a.analysisPackage();
+                chart.setTitle(sideLabel + ": " + pkg.analysisId() + " (" + pkg.sessionId() + " · "
+                        + pkg.operationalStatus().contractValue() + "/" + pkg.scientificOutcome().contractValue() + ")");
+                xAx.setLabel(pkg.references().frequencyAxisKind().axisLabel());
+                yAx.setLabel("PSD linear (" + pkg.parameters().units() + ")");
+
+                List<List<AnalysisPackage.SpectrumPoint>> segments = extractContiguousValidSegments(pkg.spectrumPoints());
+                int idx = 0;
+                for (List<AnalysisPackage.SpectrumPoint> segment : segments) {
+                    idx++;
+                    XYChart.Series<Number, Number> segSeries = new XYChart.Series<>();
+                    segSeries.setName(idx == 1 ? "PSD válida" : "PSD válida (seg. " + idx + ")");
+                    for (AnalysisPackage.SpectrumPoint pt : segment) {
+                        double xv = pkg.references().frequencyAxisKind() == FrequencyAxisKind.ABSOLUTE_OBSERVED_HZ
+                                ? pt.frequencyHz() : pt.offsetHz();
+                        segSeries.getData().add(new XYChart.Data<>(xv, pt.spectralValue()));
+                    }
+                    chart.getData().add(segSeries);
+                    applySeriesStyle(segSeries, "series-spectrum");
+                }
+
+                if (pkg.hasCandidates() && !segments.isEmpty()) {
+                    double minPsd = pkg.minValidSpectralValue();
+                    double maxPsd = pkg.maxValidSpectralValue();
+                    double span = Math.max(maxPsd - minPsd, Math.abs(maxPsd) * 0.1);
+                    double margin = span > 0.0 ? span * 0.08 : 1e-6;
+                    for (AnalysisPackage.Candidate c : pkg.candidates()) {
+                        double mx = pkg.references().frequencyAxisKind() == FrequencyAxisKind.ABSOLUTE_OBSERVED_HZ
+                                && c.centerFrequencyHz().isPresent() ? c.centerFrequencyHz().get() : c.peakOffsetHz();
+                        XYChart.Series<Number, Number> marker = new XYChart.Series<>();
+                        marker.setName("Candidato " + c.candidateId());
+                        marker.getData().add(new XYChart.Data<>(mx, Math.max(0.0, minPsd - margin)));
+                        marker.getData().add(new XYChart.Data<>(mx, maxPsd + margin));
+                        chart.getData().add(marker);
+                        applySeriesStyle(marker, "series-candidate");
+                    }
+                }
+            }
+        }
+    }
+
+    private void showComparisonError(String message) {
+        comparisonChartA.getData().clear();
+        comparisonChartB.getData().clear();
+        comparisonChartA.setTitle("Análise A");
+        comparisonChartB.setTitle("Análise B");
+        syncYAxisCheckBox.setSelected(false);
+        syncYAxisCheckBox.setDisable(true);
+        comparisonBannerLabel.getStyleClass().removeAll(
+                "comparison-banner-neutral", "comparison-banner-ok",
+                "comparison-banner-warn", "comparison-banner-incompatible"
+        );
+        comparisonBannerLabel.getStyleClass().add("comparison-banner-incompatible");
+        comparisonBannerLabel.setText("ERRO NA COMPARAÇÃO: " + message);
+        comparisonReportLabel.setText("Nenhum dado anterior mantido após falha.");
+    }
+
+    private static String formatComparisonReport(ComparisonModels.ComparisonReport report) {
+        StringBuilder sb = new StringBuilder();
+        if (!report.warnings().isEmpty()) {
+            sb.append("ADVERTÊNCIAS:\n");
+            for (String w : report.warnings()) {
+                sb.append("• ").append(w).append("\n");
+            }
+        }
+        sb.append("DIFERENÇAS E PARÂMETROS (A vs B):\n");
+        for (ComparisonModels.ParameterDifference d : report.differences()) {
+            sb.append("• ").append(d.parameter()).append(": A=").append(d.valueA())
+                    .append(" | B=").append(d.valueB());
+            if (d.differs()) {
+                sb.append(" [DIFERENTE]");
+            }
+            if (d.note() != null && !d.note().isBlank()) {
+                sb.append(" — ").append(d.note());
+            }
+            sb.append("\n");
+        }
+        sb.append("RESSALVAS:\n");
+        for (String c : report.caveats()) {
+            sb.append("• ").append(c).append("\n");
+        }
+        return sb.toString().trim();
     }
 
     private record CatalogImportUiPayload(

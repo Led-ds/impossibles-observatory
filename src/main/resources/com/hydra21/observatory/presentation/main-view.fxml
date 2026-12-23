@@ -4,6 +4,7 @@
 <?import javafx.scene.chart.LineChart?>
 <?import javafx.scene.chart.NumberAxis?>
 <?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
 <?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ListView?>
@@ -11,6 +12,8 @@
 <?import javafx.scene.control.MenuItem?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.Tab?>
+<?import javafx.scene.control.TabPane?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.control.TitledPane?>
 <?import javafx.scene.layout.BorderPane?>
@@ -156,35 +159,113 @@
     </left>
 
     <center>
-        <StackPane styleClass="chart-container">
-            <padding>
-                <Insets top="16" right="16" bottom="16" left="20"/>
-            </padding>
+        <TabPane fx:id="mainTabPane" tabClosingPolicy="UNAVAILABLE" styleClass="main-tab-pane">
+            <tabs>
+                <Tab text="Visualizador">
+                    <content>
+                        <StackPane styleClass="chart-container">
+                            <padding>
+                                <Insets top="14" right="14" bottom="14" left="14"/>
+                            </padding>
 
-            <LineChart fx:id="spectrumChart"
-                       title="Espectro"
-                       legendVisible="true"
-                       animated="false"
-                       createSymbols="false"
-                       styleClass="spectrum-chart">
-                <xAxis>
-                    <NumberAxis fx:id="xAxis" label="Frequência relativa (Hz)"/>
-                </xAxis>
-                <yAxis>
-                    <NumberAxis fx:id="yAxis" label="Potência relativa (dB)"/>
-                </yAxis>
-            </LineChart>
+                            <LineChart fx:id="spectrumChart"
+                                       title="Espectro"
+                                       legendVisible="true"
+                                       animated="false"
+                                       createSymbols="false"
+                                       styleClass="spectrum-chart">
+                                <xAxis>
+                                    <NumberAxis fx:id="xAxis" label="Frequência relativa (Hz)"/>
+                                </xAxis>
+                                <yAxis>
+                                    <NumberAxis fx:id="yAxis" label="Potência relativa (dB)"/>
+                                </yAxis>
+                            </LineChart>
 
-            <VBox fx:id="emptyStateOverlay"
-                  alignment="CENTER"
-                  spacing="8"
-                  mouseTransparent="true"
-                  styleClass="empty-overlay">
-                <Label text="Nenhum espectro ou análise carregado" styleClass="empty-title"/>
-                <Label text="Use &quot;Abrir espectro&quot; (spectrum/v1) ou &quot;Abrir análise (analysis/1)&quot; para inspecionar dados locais."
-                       styleClass="empty-description"/>
-            </VBox>
-        </StackPane>
+                            <VBox fx:id="emptyStateOverlay"
+                                  alignment="CENTER"
+                                  spacing="8"
+                                  mouseTransparent="true"
+                                  styleClass="empty-overlay">
+                                <Label text="Nenhum espectro ou análise carregado" styleClass="empty-title"/>
+                                <Label text="Use &quot;Abrir espectro&quot; (spectrum/v1), &quot;Abrir análise (analysis/1)&quot; ou selecione no histórico."
+                                       styleClass="empty-description"/>
+                            </VBox>
+                        </StackPane>
+                    </content>
+                </Tab>
+
+                <Tab fx:id="comparisonTab" text="Comparação Lado a Lado (A × B)">
+                    <content>
+                        <VBox spacing="10" styleClass="chart-container">
+                            <padding>
+                                <Insets top="12" right="14" bottom="12" left="14"/>
+                            </padding>
+
+                            <HBox alignment="CENTER_LEFT" spacing="8" styleClass="metric-card">
+                                <Label text="A:" styleClass="section-header"/>
+                                <ComboBox fx:id="compareSelectA" prefWidth="210" promptText="Selecione Análise A..." styleClass="filter-combo"/>
+                                <Label text="B:" styleClass="section-header"/>
+                                <ComboBox fx:id="compareSelectB" prefWidth="210" promptText="Selecione Análise B..." styleClass="filter-combo"/>
+                                <CheckBox fx:id="syncYAxisCheckBox" text="Sincronizar eixo Y" onAction="#handleToggleSyncYAxis" disable="true" styleClass="sync-checkbox"/>
+                                <Region HBox.hgrow="ALWAYS"/>
+                                <Button fx:id="runCompareButton" text="Comparar" onAction="#handleRunComparison" styleClass="small-primary-button"/>
+                            </HBox>
+
+                            <Label fx:id="comparisonBannerLabel"
+                                   text="Selecione duas análises catalogadas (A e B) e clique em &quot;Comparar&quot;."
+                                   wrapText="true"
+                                   maxWidth="Infinity"
+                                   styleClass="comparison-banner-neutral"/>
+
+                            <HBox spacing="10" VBox.vgrow="ALWAYS">
+                                <LineChart fx:id="comparisonChartA"
+                                           title="Análise A"
+                                           legendVisible="true"
+                                           animated="false"
+                                           createSymbols="false"
+                                           HBox.hgrow="ALWAYS"
+                                           styleClass="spectrum-chart">
+                                    <xAxis>
+                                        <NumberAxis fx:id="compareXAxisA" label="Frequência (Hz)"/>
+                                    </xAxis>
+                                    <yAxis>
+                                        <NumberAxis fx:id="compareYAxisA" label="Grandeza A"/>
+                                    </yAxis>
+                                </LineChart>
+
+                                <LineChart fx:id="comparisonChartB"
+                                           title="Análise B"
+                                           legendVisible="true"
+                                           animated="false"
+                                           createSymbols="false"
+                                           HBox.hgrow="ALWAYS"
+                                           styleClass="spectrum-chart">
+                                    <xAxis>
+                                        <NumberAxis fx:id="compareXAxisB" label="Frequência (Hz)"/>
+                                    </xAxis>
+                                    <yAxis>
+                                        <NumberAxis fx:id="compareYAxisB" label="Grandeza B"/>
+                                    </yAxis>
+                                </LineChart>
+                            </HBox>
+
+                            <VBox spacing="4" styleClass="metric-card">
+                                <Label text="RELATÓRIO COMPARATIVO, DIFERENÇAS E RESSALVAS" styleClass="section-header"/>
+                                <ScrollPane fitToWidth="true" prefHeight="145" hbarPolicy="NEVER" styleClass="detail-scroll">
+                                    <content>
+                                        <Label fx:id="comparisonReportLabel"
+                                               text="Nenhuma comparação executada."
+                                               wrapText="true"
+                                               styleClass="metric-value-small"/>
+                                    </content>
+                                </ScrollPane>
+                            </VBox>
+                        </VBox>
+                    </content>
+                </Tab>
+            </tabs>
+        </TabPane>
     </center>
 
     <right>

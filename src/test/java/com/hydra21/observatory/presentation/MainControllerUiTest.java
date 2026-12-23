@@ -3,6 +3,8 @@ package com.hydra21.observatory.presentation;
 import com.hydra21.observatory.application.CatalogService;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
+import com.hydra21.observatory.application.ObservationHistoryService;
+import com.hydra21.observatory.application.SpectrumComparisonService;
 import com.hydra21.observatory.domain.CatalogModels;
 import com.hydra21.observatory.infrastructure.AnalysisPackageReader;
 import com.hydra21.observatory.infrastructure.AnalysisPackageTestSupport;
@@ -19,6 +21,7 @@ import javafx.scene.Scene;
 import javafx.scene.chart.LineChart;
 import javafx.scene.chart.NumberAxis;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.layout.HBox;
@@ -428,6 +431,60 @@ class MainControllerUiTest {
         waitUntil(() -> readText(infoMessage).contains("idempotente"));
 
         runOnFxThreadAndWait(() -> assertEquals(1, catalogList.getItems().size()));
+    }
+
+    @Test
+    void shouldCompareSideBySideHandleIncompatibleScalesAndRapidSwitchingInUi(@TempDir Path tempDir) throws Exception {
+        ObservatoryStorageConfig cfg = new ObservatoryStorageConfig(tempDir.resolve("ui-cmp-storage"));
+        SqliteConnectionFactory factory = new SqliteConnectionFactory(cfg.databasePath());
+        new SqliteSchemaMigrator(factory).migrate();
+        SqliteCatalogRepository repo = new SqliteCatalogRepository(factory);
+        LocalArtifactStore store = new LocalArtifactStore(cfg.artifactsRoot());
+        JsonSpectrumRepository specRepo = new JsonSpectrumRepository();
+        AnalysisPackageReader reader = new AnalysisPackageReader();
+        CatalogService catalogService = new CatalogService(
+                repo, store, reader, specRepo,
+                new LoadAnalysisPackageUseCase(reader), new LoadSpectrumUseCase(specRepo)
+        );
+        ObservationHistoryService historyService = new ObservationHistoryService(repo, store);
+        SpectrumComparisonService comparisonService = new SpectrumComparisonService(repo, catalogService);
+
+        Path pA = AnalysisPackageTestSupport.writeValidPackage(tempDir.resolve("c-a"), "ui-cmp-a", "OK", "CANDIDATE", true, true, false);
+        Path pB = AnalysisPackageTestSupport.writeValidPackage(tempDir.resolve("c-b"), "ui-cmp-b", "OK", "NO_CANDIDATE", true, false, false);
+        catalogService.importAnalysisPackage(pA);
+        catalogService.importAnalysisPackage(pB);
+        CatalogModels.ImportResult v1 = catalogService.importSpectrumV1(Path.of("fixtures/synthetic-spectrum-with-candidate.json"));
+
+        LineChart<?, ?> chartA = getField(controller, "comparisonChartA");
+        LineChart<?, ?> chartB = getField(controller, "comparisonChartB");
+        CheckBox syncY = getField(controller, "syncYAxisCheckBox");
+        Label banner = getField(controller, "comparisonBannerLabel");
+
+        runOnFxThreadAndWait(() -> {
+            controller.setCatalogService(catalogService);
+            controller.setObservationHistoryService(historyService);
+            controller.setSpectrumComparisonService(comparisonService);
+            // Troca rápida: dispara incompatível e imediatamente compatível
+            controller.compareAnalysesAsync(v1.entry().analysisId(), "ui-cmp-b", true);
+            controller.compareAnalysesAsync("ui-cmp-a", "ui-cmp-b", true);
+        });
+        waitUntil(() -> readText(banner).contains("Escalas compatíveis"));
+
+        runOnFxThreadAndWait(() -> {
+            // ui-cmp-a: 2 segmentos válidos + 1 candidato = 3 séries; ui-cmp-b: 2 segmentos válidos = 2 séries
+            assertEquals(3, chartA.getData().size());
+            assertEquals(2, chartB.getData().size());
+            assertFalse(syncY.isDisable(), "Sincronização Y deve estar disponível para escalas compatíveis");
+        });
+
+        // Agora compara spectrum/v1 x analysis/1 -> incompatível, sincronização bloqueada
+        runOnFxThreadAndWait(() -> controller.compareAnalysesAsync(v1.entry().analysisId(), "ui-cmp-a", true));
+        waitUntil(() -> readText(banner).contains("incompatíveis"));
+
+        runOnFxThreadAndWait(() -> {
+            assertTrue(syncY.isDisable(), "Sincronização Y deve ser bloqueada para escalas incompatíveis");
+            assertFalse(syncY.isSelected());
+        });
     }
 
     @SuppressWarnings("unchecked")

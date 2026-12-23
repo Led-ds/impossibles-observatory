@@ -4,6 +4,7 @@ import com.hydra21.observatory.application.CatalogService;
 import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
 import com.hydra21.observatory.application.ObservationHistoryService;
+import com.hydra21.observatory.application.SpectrumComparisonService;
 import com.hydra21.observatory.infrastructure.AnalysisPackageReader;
 import com.hydra21.observatory.infrastructure.JsonSpectrumRepository;
 import com.hydra21.observatory.infrastructure.LocalArtifactStore;
@@ -72,14 +73,16 @@ public class ObservatoryApp extends Application {
         );
         catalogService.reconcileOnStartup();
         ObservationHistoryService historyService = new ObservationHistoryService(catalogRepository, artifactStore);
+        SpectrumComparisonService comparisonService = new SpectrumComparisonService(catalogRepository, catalogService);
 
         mainController = loader.getController();
         mainController.setLoadSpectrumUseCase(loadSpectrumUseCase);
         mainController.setLoadAnalysisPackageUseCase(loadAnalysisPackageUseCase);
         mainController.setCatalogService(catalogService);
         mainController.setObservationHistoryService(historyService);
+        mainController.setSpectrumComparisonService(comparisonService);
 
-        Scene scene = new Scene(root, 1360, 800);
+        Scene scene = new Scene(root, 1400, 820);
         URL cssUrl = getClass().getResource(CSS_RESOURCE);
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());
@@ -93,11 +96,17 @@ public class ObservatoryApp extends Application {
 
         mainController.refreshCatalogAsync();
 
-        Optional<Path> initialAnalysis = resolveNamedParam("analysis");
-        if (initialAnalysis.isPresent()) {
-            mainController.loadAnalysisPackageAsync(initialAnalysis.get());
+        Optional<String> compareArg = resolveRawNamedParam("compare");
+        if (compareArg.isPresent() && compareArg.get().contains(",")) {
+            String[] pair = compareArg.get().split(",", 2);
+            mainController.compareAnalysesAsync(pair[0].trim(), pair[1].trim(), true);
         } else {
-            resolveInitialSpectrumFile().ifPresent(mainController::loadSpectrumAsync);
+            Optional<Path> initialAnalysis = resolveNamedParam("analysis");
+            if (initialAnalysis.isPresent()) {
+                mainController.loadAnalysisPackageAsync(initialAnalysis.get());
+            } else {
+                resolveInitialSpectrumFile().ifPresent(mainController::loadSpectrumAsync);
+            }
         }
     }
 
@@ -108,16 +117,20 @@ public class ObservatoryApp extends Application {
         }
     }
 
-    private Optional<Path> resolveNamedParam(String key) {
+    private Optional<String> resolveRawNamedParam(String key) {
         Parameters params = getParameters();
         if (params == null) {
             return Optional.empty();
         }
         Map<String, String> named = params.getNamed();
         if (named.containsKey(key) && !named.get(key).isBlank()) {
-            return Optional.of(Path.of(named.get(key)));
+            return Optional.of(named.get(key));
         }
         return Optional.empty();
+    }
+
+    private Optional<Path> resolveNamedParam(String key) {
+        return resolveRawNamedParam(key).map(Path::of);
     }
 
     private Optional<Path> resolveInitialSpectrumFile() {

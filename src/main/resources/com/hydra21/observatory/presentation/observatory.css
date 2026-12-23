@@ -218,6 +218,71 @@
     -fx-background-color: #17222e;
 }
 
+.main-tab-pane .tab-header-area .tab-header-background {
+    -fx-background-color: #111922;
+}
+
+.main-tab-pane .tab {
+    -fx-background-color: #17222e;
+    -fx-border-color: #243447;
+}
+
+.main-tab-pane .tab:selected {
+    -fx-background-color: #1f334a;
+}
+
+.main-tab-pane .tab .tab-label {
+    -fx-text-fill: #e2e8f0;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.sync-checkbox {
+    -fx-text-fill: #cbd5e1;
+    -fx-font-size: 11px;
+}
+
+.comparison-banner-neutral {
+    -fx-background-color: #17222e;
+    -fx-border-color: #2b3d52;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-text-fill: #cbd5e1;
+    -fx-padding: 7 10 7 10;
+    -fx-font-size: 12px;
+}
+
+.comparison-banner-ok {
+    -fx-background-color: rgba(16, 185, 129, 0.16);
+    -fx-border-color: #10b981;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-text-fill: #a7f3d0;
+    -fx-padding: 7 10 7 10;
+    -fx-font-size: 12px;
+}
+
+.comparison-banner-warn {
+    -fx-background-color: rgba(245, 158, 11, 0.16);
+    -fx-border-color: #f59e0b;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-text-fill: #fde68a;
+    -fx-padding: 7 10 7 10;
+    -fx-font-size: 12px;
+}
+
+.comparison-banner-incompatible {
+    -fx-background-color: #3a1419;
+    -fx-border-color: #dc2626;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-text-fill: #fecaca;
+    -fx-padding: 7 10 7 10;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
 .error-banner {
     -fx-background-color: #3a1419;
     -fx-border-color: transparent transparent #b91c1c transparent;

@@ -41,8 +41,8 @@ O sistema adota separação estrita em quatro camadas, com dependências apontan
   - **Contrato `spectrum/v1`:** `Spectrum`, `SourceKind` (`SYNTHETIC` -> `"Sintético"`, `FILE_IQ` -> `"Arquivo I/Q processado"`), `SpectrumValidator` (`offset_hz.size() == power_db_relative.size() == fft_size`, `center_frequency_hz > 0` quando presente).
   - **Contrato `analysis/1`:** `AnalysisPackage` e registros imutáveis de proveniência, parâmetros, referências, qualidade, candidatos, integridade de artefatos e pontos espectrais com máscara `is_valid`; `AnalysisPackageValidator` garante consistência cruzada entre manifesto, qualidade, candidatos e `spectrum.csv`.
 - **`application`** (zero dependências de JavaFX ou Jackson):
-  - Portas `SpectrumRepository` e `AnalysisPackageRepository`.
-  - Casos de uso `LoadSpectrumUseCase` (`spectrum/v1`) e `LoadAnalysisPackageUseCase` (`analysis/1`), além da união discriminada `LoadedDataset`.
+  - Portas `SpectrumRepository`, `AnalysisPackageRepository`, `CatalogRepository` e `ArtifactStore`.
+  - Casos de uso `LoadSpectrumUseCase` (`spectrum/v1`), `LoadAnalysisPackageUseCase` (`analysis/1`), `CatalogService` (importação idempotente, conflitos, recuperação), `ObservationHistoryService` (histórico filtrado/paginado e integridade por artefato) e `SpectrumComparisonService` (comparação documental lado a lado A × B, ver [ADR-0007](adr/ADR-0007-historico-paginado-e-comparacao-lado-a-lado.md)).
 - **`infrastructure`**:
   - `JsonSpectrumRepository`: leitura local de `spectrum/v1` via Jackson (`ACCEPT_FLOAT_AS_INT = false`) com suporte a `loadWithRawBytes`.
   - `AnalysisPackageReader` e `SpectrumCsvParser`: leitura segura de pacotes `analysis/1` com proteção contra *path traversal* e symlinks, rejeição de `.ops`/arquivos parciais, limites explícitos de leitura, cálculo de `SHA-256` e `byte_count` sobre os bytes originais em memória e parsing a partir do mesmo buffer validado.

@@ -20,8 +20,8 @@
 - **IO-001.V — Homologação Inicial e Interoperabilidade:** **CONCLUÍDA**
 - **IO-001.C — Harmonização do Contrato `spectrum/v1`:** **CONCLUÍDA**
 - **IO-002.A — Versionamento Git Local + Suporte ao Contrato Científico `analysis/1` (sem SQLite):** **CONCLUÍDA**
-- **IO-002.B — Catálogo Local e Persistência SQLite:** **CONCLUÍDA** (SQLite JDBC `3.47.1.0`, migração `V001`, `observation_session`, `analysis_run`, `artifact_reference`, `LocalArtifactStore` com staging e recuperação, idempotência/conflito/concorrência, verificação SHA-256 ao reabrir e painel lateral de catálogo na GUI).
-- **IO-003 — Histórico de Observações e Reprocessamento (próximo incremento):** listagem/filtros de observações, detalhe de sessões com múltiplas análises ligadas ao mesmo bruto e anotações locais.
-- **IO-004 — Comparação de Espectros:** sobreposição e inspeção condicionada com verificação de unidade, normalização, referência de frequência e qualidade.
-- **IO-005 — Orquestração Local de Módulos (`JobCoordinator`):** execução assíncrona segura de `Herculoids-Capture` / `SpaceGhost-Spectrum` via `ProcessBuilder`, drenagem de logs, cancelamento e recuperação de jobs.
+- **IO-002.B — Catálogo Local e Persistência SQLite:** **CONCLUÍDA** (SQLite JDBC `3.47.1.0`, migrações `V001`/`V002`, `observation_session`, `analysis_run`, `artifact_reference`, `LocalArtifactStore` com staging, `.pending-*.tx` + PID e recuperação pós-publicação).
+- **IO-003 — Histórico de Observações:** **CONCLUÍDA** (`ObservationHistoryService`, filtros combináveis, ordenação, paginação SQLite, datas distintas aquisição/processamento/importação e detalhes de integridade sem exclusão de evidências).
+- **IO-004 — Comparação de Espectros (Lado a Lado):** **CONCLUÍDA** (`SpectrumComparisonService`, aba `Comparação Lado a Lado (A × B)`, verificação de compatibilidade de unidades/contratos/eixos/parâmetros, sincronização condicionada de eixo Y, preservação de máscaras e ressalvas explícitas).
+- **IO-005 — Orquestração Local de Módulos (`JobCoordinator`) (próximo bloco):** execução assíncrona segura de `Herculoids-Capture` / `SpaceGhost-Spectrum` via `ProcessBuilder`, drenagem de logs, cancelamento e recuperação de jobs.
 - **IO-006 — Homologação Integrada e Empacotamento Desktop:** validação ponta a ponta do ecossistema offline e empacotamento local.
