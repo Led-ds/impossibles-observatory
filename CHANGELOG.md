@@ -1,0 +1,30 @@
+# Changelog — Impossibles-Observatory
+
+Todas as entregas relevantes comprovadas deste projeto são registradas neste arquivo.
+
+## [0.2.0-IO-002.A] — 2026-12-23
+### Adicionado
+- Versionamento Git local inicializado com commit baseline preservando o estado homologado `IO-001.C` e `.gitignore` revisado para bancos locais, dados volumosos e arquivos sensíveis.
+- Suporte completo ao pacote científico `analysis/1` produzido pelo `SpaceGhost-Spectrum` (`analysis-manifest.json`, `spectrum.csv`, `quality.json`, `candidates.json`), preservando compatibilidade integral com o contrato legado `spectrum/v1`.
+- Validação de integridade criptográfica (`SHA-256` e `byte_count`) calculada diretamente sobre os bytes originais lidos em memória (sem reserialização e sem janela TOCTOU), proteção contra *path traversal* e links simbólicos, rejeição de arquivos parciais/operacionais (`.ops`) e limites explícitos de leitura.
+- Ação explícita **"Abrir análise (analysis/1)"** na interface JavaFX com exibição separada de estado operacional e resultado científico, proveniência, qualidade/alertas, candidatos, diferenciação estrita entre potência relativa (`dB`) e PSD linear (`normalized_iq_power_per_hz`), e respeito visual às máscaras `is_valid` sem conectar artificialmente regiões inválidas.
+- Documentação de arquitetura atualizada, `CHANGELOG.md`, `ADR-0005` (estratégia dual `spectrum/v1` + `analysis/1` e preservação do pacote `com.hydra21.observatory`) e desmembramento do backlog `IO-002` em `IO-002.A` e `IO-002.B`.
+
+## [0.1.2-IO-001.C] — 2026-12-22
+### Alterado
+- Harmonização definitiva do contrato `spectrum/v1` com o `SpaceGhost-Spectrum`: `SourceKind` alinhado a `synthetic` ("Sintético") e `file_iq` ("Arquivo I/Q processado"), removendo `observed` sem alias silencioso.
+- Validação dimensional alinhada ao produtor (`offset_hz.size() == power_db_relative.size() == fft_size`).
+- Adoção formal do padrão de Javadoc e comentários técnicos curtos em português do Brasil no `AGENTS.md`.
+- Homologação completa com saídas reais SG-001 e SG-002 (`docs/homologation-IO-001C.md`, `ADR-0004`, 31 testes aprovados).
+
+## [0.1.1-IO-001.V] — 2026-12-22
+### Adicionado
+- Homologação inicial e auditoria de interoperabilidade somente leitura com o `SpaceGhost-Spectrum` (`docs/homologation-IO-001V.md`).
+- Proteção contra condições de corrida em troca rápida de arquivos (`activeRequestId` e cancelamento de `Task` obsoleta em `MainController`).
+- Suíte de testes de interface JavaFX sob Xvfb (`MainControllerUiTest`).
+
+## [0.1.0-IO-001] — 2026-12-22
+### Adicionado
+- Primeira aplicação desktop JavaFX offline (Java 21, JavaFX 21.0.5, Maven, Jackson 2.18.2, JUnit 5) em arquitetura em 4 camadas (`domain`, `application`, `infrastructure`, `presentation`) com FXML e CSS.
+- Visualização de espectros locais `spectrum/v1` com leitura assíncrona fora da JavaFX Application Thread, limpeza segura da tela em caso de erro, diferenciação visual de origem e marcação preliminar de candidato sem confirmação física de hidrogênio.
+- Documentação inicial (`README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/acceptance-and-backlog.md`, `ADR-0001` a `ADR-0003`, `schemas/spectrum-v1.schema.json` e fixtures sintéticas).

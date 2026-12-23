@@ -1,6 +1,8 @@
 package com.hydra21.observatory.presentation;
 
+import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
+import com.hydra21.observatory.infrastructure.AnalysisPackageReader;
 import com.hydra21.observatory.infrastructure.JsonSpectrumRepository;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
@@ -13,13 +15,14 @@ import java.net.URL;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Ponto de entrada JavaFX do instrumento desktop Impossibles-Observatory (Hydra21).
  *
- * <p>Realiza a composição manual das camadas ({@link JsonSpectrumRepository} ->
- * {@link LoadSpectrumUseCase} -> {@link MainController}), carrega a interface declarativa
- * FXML/CSS e aceita opcionalmente um arquivo inicial via {@code --file=<caminho>}.</p>
+ * <p>Realiza a composição manual das camadas para os contratos {@code spectrum/v1} e
+ * {@code analysis/1}, carrega a interface declarativa FXML/CSS e aceita argumentos opcionais
+ * {@code --file=<arquivo.json>} ou {@code --analysis=<diretorio>}.</p>
  */
 public class ObservatoryApp extends Application {
 
@@ -39,22 +42,27 @@ public class ObservatoryApp extends Application {
         Parent root = loader.load();
 
         mainController = loader.getController();
-        LoadSpectrumUseCase loadSpectrumUseCase = new LoadSpectrumUseCase(new JsonSpectrumRepository());
-        mainController.setLoadSpectrumUseCase(loadSpectrumUseCase);
+        mainController.setLoadSpectrumUseCase(new LoadSpectrumUseCase(new JsonSpectrumRepository()));
+        mainController.setLoadAnalysisPackageUseCase(new LoadAnalysisPackageUseCase(new AnalysisPackageReader()));
 
-        Scene scene = new Scene(root, 1200, 760);
+        Scene scene = new Scene(root, 1280, 780);
         URL cssUrl = getClass().getResource(CSS_RESOURCE);
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());
         }
 
         primaryStage.setTitle("Impossibles-Observatory — Hydra21");
-        primaryStage.setMinWidth(960);
-        primaryStage.setMinHeight(620);
+        primaryStage.setMinWidth(1000);
+        primaryStage.setMinHeight(640);
         primaryStage.setScene(scene);
         primaryStage.show();
 
-        resolveInitialFile().ifPresent(mainController::loadSpectrumAsync);
+        Optional<Path> initialAnalysis = resolveNamedParam("analysis");
+        if (initialAnalysis.isPresent()) {
+            mainController.loadAnalysisPackageAsync(initialAnalysis.get());
+        } else {
+            resolveInitialSpectrumFile().ifPresent(mainController::loadSpectrumAsync);
+        }
     }
 
     @Override
@@ -64,20 +72,32 @@ public class ObservatoryApp extends Application {
         }
     }
 
-    private java.util.Optional<Path> resolveInitialFile() {
+    private Optional<Path> resolveNamedParam(String key) {
         Parameters params = getParameters();
         if (params == null) {
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
         Map<String, String> named = params.getNamed();
-        if (named.containsKey("file") && !named.get("file").isBlank()) {
-            return java.util.Optional.of(Path.of(named.get("file")));
+        if (named.containsKey(key) && !named.get(key).isBlank()) {
+            return Optional.of(Path.of(named.get(key)));
+        }
+        return Optional.empty();
+    }
+
+    private Optional<Path> resolveInitialSpectrumFile() {
+        Optional<Path> byFlag = resolveNamedParam("file");
+        if (byFlag.isPresent()) {
+            return byFlag;
+        }
+        Parameters params = getParameters();
+        if (params == null) {
+            return Optional.empty();
         }
         List<String> unnamed = params.getUnnamed();
         if (!unnamed.isEmpty() && !unnamed.getFirst().isBlank()) {
-            return java.util.Optional.of(Path.of(unnamed.getFirst()));
+            return Optional.of(Path.of(unnamed.getFirst()));
         }
-        return java.util.Optional.empty();
+        return Optional.empty();
     }
 
     public static void main(String[] args) {

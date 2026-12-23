@@ -1,20 +1,27 @@
 # Critérios de Aceite e Backlog — Impossibles-Observatory
 
-## Critérios de Aceite — IO-001
+## Critérios de Aceite — Entregas Concluídas (`IO-001`, `IO-001.V`, `IO-001.C`, `IO-002.A`)
 
 | ID | Critério | Verificação |
 |---|---|---|
 | AC-01 | Compilar e executar o projeto via Maven (`mvn clean test`, `mvn javafx:run`). | Build Maven com JDK 21 e JavaFX 21.0.5 |
-| AC-02 | Abrir fixture sintética válida com candidato e exibir gráfico (X: frequência relativa em Hz; Y: potência relativa em dB), sessão, origem, taxa de amostragem, FFT, frequência central e marcação do candidato sem confirmação de hidrogênio. | Testes JUnit + validação da GUI |
-| AC-03 | Abrir fixture válida sem candidato (`candidate_offset_hz: null`) e sem frequência central (`center_frequency_hz: null`), exibindo `"Sem candidato"` e `"Não informada"`. | Testes JUnit + validação da GUI |
-| AC-04 | Diferenciar visualmente dados `"Sintético"` (`synthetic`) de `"Arquivo I/Q processado"` (`file_iq`), rejeitando origens desconhecidas (incluindo `"observed"`). | Badge e série nomeada na UI + testes de domínio/infra/GUI |
-| AC-05 | Rejeitar JSON malformado, versão incompatível (`schema_version != "spectrum/v1"`), listas de dimensões diferentes entre si ou diferentes de `fft_size`. | Testes JUnit (`JsonSpectrumRepositoryTest`, `SpectrumValidatorTest`) |
-| AC-06 | Ao falhar leitura/validação na UI, exibir mensagem clara de erro e limpar o gráfico/metadados anteriores (nunca manter sessão anterior como se fosse resultado novo). | Lógica em `MainController` (`clearDisplayedSpectrum` no `setOnFailed`) |
-| AC-07 | Executar leitura e validação fora da JavaFX Application Thread e atualizar a interface exclusivamente na JavaFX Application Thread. | `javafx.concurrent.Task` + `ExecutorService` daemon em `MainController` |
+| AC-02 | Abrir espectro `spectrum/v1` válido com candidato e exibir gráfico (X: frequência relativa em Hz; Y: potência relativa em dB), metadados e marcação preliminar sem confirmação de hidrogênio. | Testes JUnit + validação GUI sob Xvfb |
+| AC-03 | Abrir espectro `spectrum/v1` sem candidato e sem frequência central exibindo `"Sem candidato"` e `"Não informada"`. | Testes JUnit + validação GUI sob Xvfb |
+| AC-04 | Diferenciar visualmente `"Sintético"` (`synthetic`) de `"Arquivo I/Q processado"` (`file_iq`), rejeitando origens desconhecidas (incluindo `"observed"`). | Badge e série nomeada na UI + testes de domínio/infra/GUI |
+| AC-05 | Rejeitar JSON malformado, versão incompatível e listas com dimensões incompatíveis entre si ou com `fft_size`. | `SpectrumValidatorTest`, `JsonSpectrumRepositoryTest` |
+| AC-06 | Ao falhar leitura/validação na UI, exibir erro claro e limpar gráfico e metadados anteriores. | `MainControllerUiTest` |
+| AC-07 | Executar leitura/validação fora da JavaFX Application Thread com proteção contra sobrescrita em troca rápida de arquivos (inclusive entre `spectrum/v1` e `analysis/1`). | `MainController` (`activeRequestId` + cancelamento) + `MainControllerUiTest` |
+| AC-08 | Importar e validar pacotes científicos `analysis/1` (`analysis-manifest.json`, `spectrum.csv`, `quality.json`, `candidates.json`) verificando `SHA-256` e `byte_count` sobre bytes originais, rejeitando *path traversal*, symlinks, artefatos ausentes/adulterados e arquivos operacionais/parciais. | `AnalysisPackageReaderTest`, `AnalysisPackageValidatorTest` |
+| AC-09 | Exibir `analysis/1` na GUI com estados operacional e científico separados, proveniência, qualidade/alertas, candidatos (ou `INCONCLUSIVE`), unidade explícita `normalized_iq_power_per_hz` (sem conversão para dB) e respeito às máscaras `is_valid` sem ligar regiões inválidas. | `MainControllerUiTest` + evidências visuais sob Xvfb com pacotes reais SG-004.1/SG-004.2 |
 
-## Backlog Próximos Incrementos (Fora do Escopo IO-001)
+## Backlog Estruturado
 
-- **IO-002 — Integração Offline com Artefatos Reais do SpaceGhost-Spectrum:** validar abertura de espectros reais exportados pelo SpaceGhost-Spectrum (incluindo espectros com milhares de bins FFT e otimização de renderização/decimação apenas visual se necessário, preservando dados brutos).
-- **IO-003 — Catálogo Local Persistente (SQLite):** indexar sessões importadas localmente com metadados, tags e notas de observação, mantendo regras de catálogo na camada `application` e adaptador SQLite em `infrastructure`.
-- **IO-004 — Comparação de Sessões:** sobreposição e inspeção lado a lado de múltiplos espectros (por exemplo, sessões sintéticas vs. observadas ou janelas temporais distintas).
-- **IO-005 — Inspeção Interativa de Gráfico:** zoom, pan e cursor de leitura exata de `(offset_hz, power_db_relative)` sem alterar os dados subjacentes.
+- **IO-001 — Visualizador Desktop (`spectrum/v1`):** **CONCLUÍDA**
+- **IO-001.V — Homologação Inicial e Interoperabilidade:** **CONCLUÍDA**
+- **IO-001.C — Harmonização do Contrato `spectrum/v1`:** **CONCLUÍDA**
+- **IO-002.A — Versionamento Git Local + Suporte ao Contrato Científico `analysis/1` (sem SQLite):** **CONCLUÍDA**
+- **IO-002.B — Catálogo Local e Persistência SQLite (próximo incremento):** driver SQLite JDBC, migrações SQL versionadas (`observation_session`, `analysis_run`, `artifact_reference`, `observation_note`), indexação transacional de pacotes `analysis/1` (com SHA-256, idempotência por ID+hash, detecção explícita de conflito de hash e recuperação de importações interrompidas) e tela de consulta ao catálogo.
+- **IO-003 — Histórico de Observações e Reprocessamento:** listagem/filtros de observações, detalhe de sessões com múltiplas análises ligadas ao mesmo bruto e anotações locais.
+- **IO-004 — Comparação de Espectros:** sobreposição e inspeção condicionada com verificação de unidade, normalização, referência de frequência e qualidade.
+- **IO-005 — Orquestração Local de Módulos (`JobCoordinator`):** execução assíncrona segura de `Herculoids-Capture` / `SpaceGhost-Spectrum` via `ProcessBuilder`, drenagem de logs, cancelamento e recuperação de jobs.
+- **IO-006 — Homologação Integrada e Empacotamento Desktop:** validação ponta a ponta do ecossistema offline e empacotamento local.

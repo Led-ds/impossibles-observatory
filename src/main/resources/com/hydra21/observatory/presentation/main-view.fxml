@@ -9,7 +9,6 @@
 <?import javafx.scene.control.Separator?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.HBox?>
-<?import javafx.scene.layout.Priority?>
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
@@ -21,14 +20,15 @@
 
     <top>
         <VBox spacing="0">
-            <HBox alignment="CENTER_LEFT" spacing="16" styleClass="top-bar">
+            <HBox alignment="CENTER_LEFT" spacing="12" styleClass="top-bar">
                 <padding>
                     <Insets top="14" right="20" bottom="14" left="20"/>
                 </padding>
 
                 <VBox spacing="2">
                     <Label text="Impossibles-Observatory" styleClass="app-title"/>
-                    <Label text="Hydra21 · Instrumento Científico Desktop Offline · IO-001" styleClass="app-subtitle"/>
+                    <Label text="Hydra21 · Instrumento Científico Desktop Offline · spectrum/v1 &amp; analysis/1"
+                           styleClass="app-subtitle"/>
                 </VBox>
 
                 <Region HBox.hgrow="ALWAYS"/>
@@ -38,6 +38,11 @@
                 <Button fx:id="openSpectrumButton"
                         text="Abrir espectro"
                         onAction="#handleOpenSpectrum"
+                        styleClass="secondary-button"/>
+
+                <Button fx:id="openAnalysisButton"
+                        text="Abrir análise (analysis/1)"
+                        onAction="#handleOpenAnalysisPackage"
                         styleClass="primary-button"/>
             </HBox>
 
@@ -63,7 +68,7 @@
             </padding>
 
             <LineChart fx:id="spectrumChart"
-                       title="Espectro Relativo"
+                       title="Espectro"
                        legendVisible="true"
                        animated="false"
                        createSymbols="false"
@@ -81,8 +86,8 @@
                   spacing="8"
                   mouseTransparent="true"
                   styleClass="empty-overlay">
-                <Label text="Nenhum espectro carregado" styleClass="empty-title"/>
-                <Label text="Selecione um arquivo spectrum/v1 em JSON local usando &quot;Abrir espectro&quot;."
+                <Label text="Nenhum espectro ou análise carregado" styleClass="empty-title"/>
+                <Label text="Use &quot;Abrir espectro&quot; (spectrum/v1) ou &quot;Abrir análise (analysis/1)&quot; para inspecionar dados locais."
                        styleClass="empty-description"/>
             </VBox>
         </StackPane>
@@ -91,12 +96,12 @@
     <right>
         <ScrollPane fitToWidth="true" hbarPolicy="NEVER" styleClass="sidebar-scroll">
             <content>
-                <VBox spacing="14" prefWidth="320" styleClass="sidebar-panel">
+                <VBox spacing="12" prefWidth="350" styleClass="sidebar-panel">
                     <padding>
                         <Insets top="18" right="18" bottom="18" left="18"/>
                     </padding>
 
-                    <Label text="IDENTIFICAÇÃO E PARÂMETROS" styleClass="section-header"/>
+                    <Label text="IDENTIFICAÇÃO E ESTADOS" styleClass="section-header"/>
 
                     <VBox spacing="4" styleClass="metric-card">
                         <Label text="Sessão" styleClass="metric-label"/>
@@ -104,12 +109,28 @@
                     </VBox>
 
                     <VBox spacing="4" styleClass="metric-card">
-                        <Label text="Origem dos dados" styleClass="metric-label"/>
-                        <Label fx:id="sourceKindValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
+                        <Label text="Análise (analysis_id)" styleClass="metric-label"/>
+                        <Label fx:id="analysisIdValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
                     </VBox>
 
                     <VBox spacing="4" styleClass="metric-card">
-                        <Label text="Candidato espectral" styleClass="metric-label"/>
+                        <Label text="Origem / Proveniência" styleClass="metric-label"/>
+                        <Label fx:id="sourceKindValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
+                    </VBox>
+
+                    <HBox spacing="8">
+                        <VBox spacing="4" minWidth="135" styleClass="metric-card" HBox.hgrow="ALWAYS">
+                            <Label text="Estado operacional" styleClass="metric-label"/>
+                            <Label fx:id="operationalStatusValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
+                        </VBox>
+                        <VBox spacing="4" minWidth="150" styleClass="metric-card" HBox.hgrow="ALWAYS">
+                            <Label text="Resultado científico" styleClass="metric-label"/>
+                            <Label fx:id="scientificOutcomeValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
+                        </VBox>
+                    </HBox>
+
+                    <VBox spacing="4" styleClass="metric-card">
+                        <Label text="Candidato(s) espectral(is)" styleClass="metric-label"/>
                         <Label fx:id="candidateValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
                         <Label fx:id="candidateNoteLabel"
                                text=""
@@ -119,9 +140,19 @@
                                styleClass="candidate-note"/>
                     </VBox>
 
+                    <VBox spacing="4" styleClass="metric-card">
+                        <Label text="Qualidade, máscaras e alertas" styleClass="metric-label"/>
+                        <Label fx:id="qualitySummaryValueLabel" text="—" wrapText="true" styleClass="metric-value-small"/>
+                    </VBox>
+
                     <Separator styleClass="panel-separator"/>
 
-                    <Label text="AQUISIÇÃO / FFT" styleClass="section-header"/>
+                    <Label text="PROCESSAMENTO E UNIDADES" styleClass="section-header"/>
+
+                    <VBox spacing="4" styleClass="metric-card">
+                        <Label text="Unidade / Grandeza do eixo Y" styleClass="metric-label"/>
+                        <Label fx:id="unitsValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
+                    </VBox>
 
                     <VBox spacing="4" styleClass="metric-card">
                         <Label text="Taxa de amostragem" styleClass="metric-label"/>
@@ -138,6 +169,11 @@
                         <Label fx:id="centerFrequencyValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
                     </VBox>
 
+                    <VBox spacing="4" styleClass="metric-card">
+                        <Label text="Estimador / Detector" styleClass="metric-label"/>
+                        <Label fx:id="processingParamsValueLabel" text="—" wrapText="true" styleClass="metric-value-small"/>
+                    </VBox>
+
                     <Separator styleClass="panel-separator"/>
 
                     <Label text="ARQUIVO E CONTRATO" styleClass="section-header"/>
@@ -148,8 +184,8 @@
                     </VBox>
 
                     <VBox spacing="4" styleClass="metric-card">
-                        <Label text="Faixa de offset" styleClass="metric-label"/>
-                        <Label fx:id="offsetRangeValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
+                        <Label text="Faixa de frequência" styleClass="metric-label"/>
+                        <Label fx:id="offsetRangeValueLabel" text="—" wrapText="true" styleClass="metric-value-small"/>
                     </VBox>
 
                     <VBox spacing="4" styleClass="metric-card">
@@ -158,7 +194,7 @@
                     </VBox>
 
                     <VBox spacing="4" styleClass="metric-card">
-                        <Label text="Arquivo" styleClass="metric-label"/>
+                        <Label text="Origem local" styleClass="metric-label"/>
                         <Label fx:id="fileNameValueLabel" text="—" wrapText="true" styleClass="metric-value"/>
                     </VBox>
                 </VBox>
@@ -173,7 +209,7 @@
             </padding>
             <Label fx:id="statusLabel" text="Pronto." styleClass="status-text"/>
             <Region HBox.hgrow="ALWAYS"/>
-            <Label text="Modo offline · Sem alteração dos valores científicos" styleClass="status-hint"/>
+            <Label text="Modo offline · Integridade verificada · Sem recálculo científico" styleClass="status-hint"/>
         </HBox>
     </bottom>
 

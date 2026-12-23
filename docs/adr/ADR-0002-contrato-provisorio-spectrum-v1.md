@@ -1,8 +1,10 @@
 # ADR-0002: Contrato Provisório Offline `spectrum/v1`
 
-- **Status:** Aceito
+- **Status:** Atualizado parcialmente pelo [ADR-0004](ADR-0004-harmonizacao-contrato-spectrum-v1.md) (IO-001.C) e complementado pelo [ADR-0005](ADR-0005-suporte-contrato-analysis-v1-e-pacote-java.md) (IO-002.A)
 - **Data:** 2026-12-22
 - **Incremento:** IO-001
+
+> **Nota de revisão:** a regra original de `source_kind` (`"synthetic"` ou `"observed"`) e a flexibilidade de dimensão frente a `fft_size` foram substituídas pelo **ADR-0004** (`"synthetic"` e `"file_iq"`, com `len == fft_size`). O contrato `spectrum/v1` permanece suportado como formato legado ao lado do pacote científico `analysis/1` (**ADR-0005**).
 
 ## Contexto
 

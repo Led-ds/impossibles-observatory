@@ -1,13 +1,16 @@
 package com.hydra21.observatory.presentation;
 
+import com.hydra21.observatory.application.LoadAnalysisPackageUseCase;
 import com.hydra21.observatory.application.LoadSpectrumUseCase;
-import com.hydra21.observatory.domain.Spectrum;
+import com.hydra21.observatory.infrastructure.AnalysisPackageReader;
+import com.hydra21.observatory.infrastructure.AnalysisPackageTestSupport;
 import com.hydra21.observatory.infrastructure.JsonSpectrumRepository;
 import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.chart.LineChart;
+import javafx.scene.chart.NumberAxis;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
@@ -74,9 +77,10 @@ class MainControllerUiTest {
             Parent root = loader.load();
             controller = loader.getController();
             controller.setLoadSpectrumUseCase(new LoadSpectrumUseCase(new JsonSpectrumRepository()));
+            controller.setLoadAnalysisPackageUseCase(new LoadAnalysisPackageUseCase(new AnalysisPackageReader()));
 
             stage = new Stage();
-            stage.setScene(new Scene(root, 1200, 760));
+            stage.setScene(new Scene(root, 1280, 780));
             stage.show();
         });
     }
@@ -250,6 +254,126 @@ class MainControllerUiTest {
             assertTrue(errorBanner.isVisible());
             assertTrue(chart.getData().isEmpty(), "Resultado anterior não pode vazar após troca rápida para inválido");
             assertEquals("—", sessionLabel.getText());
+        });
+    }
+
+    @Test
+    void shouldOpenAnalysisV1PackageRespectingMasksUnitsAndInconclusiveState(@TempDir Path tempDir) throws Exception {
+        Path okPkg = AnalysisPackageTestSupport.writeValidPackage(
+                tempDir.resolve("ui-ok"),
+                "ui-analysis-001",
+                "OK",
+                "CANDIDATE",
+                true,
+                true,
+                false
+        );
+        Path incPkg = AnalysisPackageTestSupport.writeValidPackage(
+                tempDir.resolve("ui-inc"),
+                "ui-analysis-inc",
+                "FAILED",
+                "INCONCLUSIVE",
+                false,
+                false,
+                false
+        );
+
+        Button openAnalysisButton = getField(controller, "openAnalysisButton");
+        LineChart<?, ?> chart = getField(controller, "spectrumChart");
+        NumberAxis yAxis = getField(controller, "yAxis");
+        Label analysisIdLabel = getField(controller, "analysisIdValueLabel");
+        Label opStatusLabel = getField(controller, "operationalStatusValueLabel");
+        Label sciOutcomeLabel = getField(controller, "scientificOutcomeValueLabel");
+        Label candidateLabel = getField(controller, "candidateValueLabel");
+        Label qualityLabel = getField(controller, "qualitySummaryValueLabel");
+
+        // 1) Abrir pacote analysis/1 com candidato e máscara DC separando 2 segmentos válidos
+        runOnFxThreadAndWait(() -> {
+            controller.setAnalysisDirectoryPrompt(window -> Optional.of(okPkg));
+            openAnalysisButton.fire();
+        });
+        waitUntil(() -> "ui-analysis-001".equals(readText(analysisIdLabel)));
+
+        runOnFxThreadAndWait(() -> {
+            // 2 segmentos contíguos válidos + 1 marcador de candidato = 3 séries (sem ligar região mascarada!)
+            assertEquals(3, chart.getData().size());
+            assertTrue(yAxis.getLabel().contains("normalized_iq_power_per_hz"));
+            assertEquals("OK", opStatusLabel.getText());
+            assertTrue(sciOutcomeLabel.getText().contains("CANDIDATE"));
+            assertTrue(candidateLabel.getText().contains("cand-001"));
+            assertFalse(candidateLabel.getText().toLowerCase().contains("hidrog"));
+        });
+
+        // 2) Abrir pacote analysis/1 INCONCLUSIVE
+        runOnFxThreadAndWait(() -> {
+            controller.setAnalysisDirectoryPrompt(window -> Optional.of(incPkg));
+            openAnalysisButton.fire();
+        });
+        waitUntil(() -> "ui-analysis-inc".equals(readText(analysisIdLabel)));
+
+        runOnFxThreadAndWait(() -> {
+            assertEquals(2, chart.getData().size(), "Inconclusivo não deve exibir séries de candidato");
+            assertEquals("FAILED", opStatusLabel.getText());
+            assertTrue(sciOutcomeLabel.getText().contains("INCONCLUSIVE"));
+            assertTrue(qualityLabel.getText().contains("Sinal degenerado"));
+        });
+    }
+
+    @Test
+    void shouldSwitchRapidlyBetweenSpectrumV1AndAnalysisV1WithoutStaleState(@TempDir Path tempDir) throws Exception {
+        Path spectrumV1 = Path.of("fixtures/synthetic-spectrum-with-candidate.json");
+        Path analysisV1 = AnalysisPackageTestSupport.writeValidPackage(
+                tempDir.resolve("ui-switch"),
+                "ui-switch-001",
+                "OK",
+                "NO_CANDIDATE",
+                true,
+                false,
+                false
+        );
+
+        JsonSpectrumRepository realSpectrumRepo = new JsonSpectrumRepository();
+        LoadSpectrumUseCase slowSpectrumUseCase = new LoadSpectrumUseCase(path -> {
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            return realSpectrumRepo.loadFromFile(path);
+        });
+
+        Label analysisIdLabel = getField(controller, "analysisIdValueLabel");
+        Label schemaLabel = getField(controller, "schemaVersionValueLabel");
+        NumberAxis yAxis = getField(controller, "yAxis");
+
+        runOnFxThreadAndWait(() -> {
+            controller.setLoadSpectrumUseCase(slowSpectrumUseCase);
+            // Troca rápida: spectrum/v1 (lento) -> analysis/1 (rápido)
+            controller.loadSpectrumAsync(spectrumV1);
+            controller.loadAnalysisPackageAsync(analysisV1);
+        });
+        waitUntil(() -> "ui-switch-001".equals(readText(analysisIdLabel)));
+        Thread.sleep(250);
+
+        runOnFxThreadAndWait(() -> {
+            assertEquals("analysis/1", schemaLabel.getText());
+            assertEquals("ui-switch-001", analysisIdLabel.getText());
+            assertTrue(yAxis.getLabel().contains("normalized_iq_power_per_hz"));
+        });
+
+        // Volta rapidamente para spectrum/v1 e garante que campos de analysis/1 são limpos
+        runOnFxThreadAndWait(() -> {
+            controller.setLoadSpectrumUseCase(new LoadSpectrumUseCase(realSpectrumRepo));
+            controller.loadAnalysisPackageAsync(analysisV1);
+            controller.loadSpectrumAsync(spectrumV1);
+        });
+        waitUntil(() -> "spectrum/v1".equals(readText(schemaLabel)));
+        Thread.sleep(150);
+
+        runOnFxThreadAndWait(() -> {
+            assertEquals("spectrum/v1", schemaLabel.getText());
+            assertEquals("—", analysisIdLabel.getText());
+            assertTrue(yAxis.getLabel().contains("dB"));
         });
     }
 

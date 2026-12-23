@@ -25,7 +25,7 @@
     -fx-text-fill: #ffffff;
     -fx-font-size: 13px;
     -fx-font-weight: bold;
-    -fx-padding: 8 18 8 18;
+    -fx-padding: 8 16 8 16;
     -fx-background-radius: 6;
     -fx-cursor: hand;
 }
@@ -39,6 +39,26 @@
 }
 
 .primary-button:disabled {
+    -fx-opacity: 0.55;
+}
+
+.secondary-button {
+    -fx-background-color: #1e293b;
+    -fx-border-color: #3b516b;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-text-fill: #e2e8f0;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-padding: 8 14 8 14;
+    -fx-cursor: hand;
+}
+
+.secondary-button:hover {
+    -fx-background-color: #27364d;
+}
+
+.secondary-button:disabled {
     -fx-opacity: 0.55;
 }
 
@@ -134,23 +154,15 @@
     -fx-text-fill: #cbd5e1;
 }
 
-.spectrum-chart .default-color0.chart-series-line {
+.spectrum-chart .chart-series-line.series-spectrum {
     -fx-stroke: #38bdf8;
     -fx-stroke-width: 2px;
 }
 
-.spectrum-chart .default-color1.chart-series-line {
+.spectrum-chart .chart-series-line.series-candidate {
     -fx-stroke: #fb7185;
     -fx-stroke-width: 2px;
     -fx-stroke-dash-array: 8 6;
-}
-
-.spectrum-chart .default-color0.chart-legend-item-symbol {
-    -fx-background-color: #38bdf8;
-}
-
-.spectrum-chart .default-color1.chart-legend-item-symbol {
-    -fx-background-color: #fb7185;
 }
 
 .empty-overlay {
@@ -209,6 +221,11 @@
     -fx-font-size: 13px;
 }
 
+.metric-value-small {
+    -fx-text-fill: #d7e3f0;
+    -fx-font-size: 12px;
+}
+
 .metric-value-emphasis {
     -fx-text-fill: #ffffff;
     -fx-font-size: 14px;
@@ -222,6 +239,21 @@
 
 .candidate-absent {
     -fx-text-fill: #94a3b8;
+}
+
+.status-ok {
+    -fx-text-fill: #6ee7b7;
+    -fx-font-weight: bold;
+}
+
+.status-warning {
+    -fx-text-fill: #fcd34d;
+    -fx-font-weight: bold;
+}
+
+.status-error {
+    -fx-text-fill: #fda4af;
+    -fx-font-weight: bold;
 }
 
 .candidate-note {

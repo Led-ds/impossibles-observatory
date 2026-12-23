@@ -1,8 +1,8 @@
 # Impossibles-Observatory
 
-Instrumento científico desktop offline do ecossistema **Hydra21** para abertura, validação e inspeção visual de espectros locais em formato JSON (`spectrum/v1`).
+Instrumento científico desktop offline do ecossistema **Hydra21** para abertura, validação de integridade e inspeção visual de espectros locais produzidos pelo **SpaceGhost-Spectrum**.
 
-> **Entregas concluídas:** `IO-001` (aplicação desktop funcional offline), `IO-001.V` (homologação) e `IO-001.C` (harmonização integral do contrato `spectrum/v1` com o SpaceGhost-Spectrum). Sem persistência em banco, sem conexão em tempo real e sem recálculo científico.
+> **Entregas concluídas:** `IO-001` (visualizador desktop), `IO-001.V` (homologação inicial), `IO-001.C` (harmonização `spectrum/v1`) e `IO-002.A` (versionamento Git local + suporte ao pacote científico `analysis/1`). Persistência SQLite (`IO-002.B`), histórico e comparação ficam para os próximos incrementos.
 
 ## Stack e Versões Verificadas
 
@@ -19,40 +19,44 @@ Instrumento científico desktop offline do ecossistema **Hydra21** para abertura
 
 ```text
 impossibles-observatory/
+├── CHANGELOG.md
+├── AGENTS.md
+├── README.md
+├── pom.xml
 ├── docs/
+│   ├── Impossibles-Observatory_Caderno_Tecnico_v0.1.0.md
 │   ├── architecture.md
 │   ├── acceptance-and-backlog.md
+│   ├── homologation-IO-001V.md
+│   ├── homologation-IO-001C.md
 │   └── adr/
 │       ├── ADR-0001-arquitetura-em-camadas-javafx.md
 │       ├── ADR-0002-contrato-provisorio-spectrum-v1.md
-│       └── ADR-0003-estrategia-concorrencia-e-falhas-ui.md
+│       ├── ADR-0003-estrategia-concorrencia-e-falhas-ui.md
+│       ├── ADR-0004-harmonizacao-contrato-spectrum-v1.md
+│       └── ADR-0005-suporte-contrato-analysis-v1-e-pacote-java.md
 ├── fixtures/
 │   ├── synthetic-spectrum-with-candidate.json
-│   └── synthetic-spectrum-no-candidate.json
+│   ├── synthetic-spectrum-no-candidate.json
+│   └── file-iq-spectrum-sample.json
 ├── schemas/
 │   └── spectrum-v1.schema.json
-├── src/
-│   ├── main/
-│   │   ├── java/com/hydra21/observatory/
-│   │   │   ├── domain/
-│   │   │   ├── application/
-│   │   │   ├── infrastructure/
-│   │   │   └── presentation/
-│   │   └── resources/com/hydra21/observatory/presentation/
-│   │       ├── main-view.fxml
-│   │       └── observatory.css
-│   └── test/java/com/hydra21/observatory/
-├── AGENTS.md
-├── pom.xml
-└── README.md
+└── src/
+    ├── main/java/com/hydra21/observatory/{domain,application,infrastructure,presentation}/
+    ├── main/resources/com/hydra21/observatory/presentation/{main-view.fxml,observatory.css}
+    └── test/java/com/hydra21/observatory/{domain,application,infrastructure,presentation}/
 ```
 
 ## Como Compilar, Testar e Executar
 
-### 1. Compilar e executar testes JUnit 5
+### 1. Compilar e executar testes (headless ou com GUI sob Xvfb)
 
 ```bash
+# Headless (testes unitários e de integração de domínio/infra/aplicação)
 mvn clean test
+
+# Suíte completa incluindo testes reais da interface JavaFX sob Xvfb
+xvfb-run -a mvn clean test
 ```
 
 ### 2. Executar a aplicação desktop JavaFX
@@ -61,35 +65,22 @@ mvn clean test
 mvn javafx:run
 ```
 
-Opcionalmente, é possível iniciar a aplicação já carregando uma fixture local via argumento:
+Opcionalmente, é possível iniciar a aplicação já carregando um espectro `spectrum/v1` ou um pacote `analysis/1`:
 
 ```bash
+# Abrir espectro legado spectrum/v1
 mvn javafx:run -Djavafx.args="--file=fixtures/synthetic-spectrum-with-candidate.json"
+
+# Abrir pacote científico analysis/1 (diretório contendo analysis-manifest.json)
+mvn javafx:run -Djavafx.args="--analysis=/caminho/para/pacote-analysis-v1"
 ```
 
-### 3. Reproduzir sem candidato
+## Contratos Suportados
 
-```bash
-mvn javafx:run -Djavafx.args="--file=fixtures/synthetic-spectrum-no-candidate.json"
-```
+1. **`spectrum/v1` (legado):** JSON único validado contra [schemas/spectrum-v1.schema.json](schemas/spectrum-v1.schema.json) (`source_kind`: `synthetic` ou `file_iq`, `offset_hz` em Hz relativos, `power_db_relative` em dB relativos à mediana, `len == fft_size`).
+2. **`analysis/1` (pacote científico proposto — SG-004.1/SG-004.2):** diretório contendo `analysis-manifest.json`, `spectrum.csv` (PSD linear em `normalized_iq_power_per_hz` com máscara `is_valid`), `quality.json` e `candidates.json`, com verificação de `SHA-256` e `byte_count` sobre os bytes originais e proteção contra *path traversal* e symlinks.
 
-## Contrato Provisório (`spectrum/v1`)
+## Documentação de Referência e Limitações Atuais
 
-Definido em [`schemas/spectrum-v1.schema.json`](schemas/spectrum-v1.schema.json). Regras principais:
-
-- `schema_version`: exatamente `"spectrum/v1"`
-- `session_id`: string não vazia
-- `source_kind`: `"synthetic"` ("Sintético") ou `"file_iq"` ("Arquivo I/Q processado", sem presumir origem astronômica real)
-- `sample_rate_hz`: número finito positivo (Hz)
-- `fft_size`: inteiro positivo (bins); deve coincidir com o comprimento de `offset_hz` e `power_db_relative`
-- `offset_hz`: lista estritamente crescente de frequências relativas em Hz, com comprimento igual a `fft_size` (não confundir com frequência absoluta)
-- `power_db_relative`: lista de comprimento igual a `fft_size`, em dB relativos à mediana espectral linear (não é dBm)
-- `candidate_offset_hz`: número finito ou `null` (quando presente, marcado no gráfico sem confirmação de hidrogênio; quando nulo, exibe `"Sem candidato"`)
-- `center_frequency_hz`: número finito positivo em Hz quando conhecida, ou `null` em banda base relativa
-
-## Escopo e Limitações do IO-001
-
-- Funciona 100% offline, sem Spring Boot, API web, nuvem, login, captura física, integração ao vivo ou SQLite.
-- Não recalcula FFT nem altera nenhum valor científico lido do JSON.
-- Catálogo persistente local e comparação entre sessões ficam para os próximos incrementos (ver [`docs/acceptance-and-backlog.md`](docs/acceptance-and-backlog.md)).
-- Nota de governança: o *Documento Mestre / Caderno Técnico v0.1.0* não estava presente localmente neste diretório na pré-implementação; ver [`docs/architecture.md`](docs/architecture.md).
+- O Caderno Técnico (`RA21-CT-003`, v0.1.0) está disponível em [docs/Impossibles-Observatory_Caderno_Tecnico_v0.1.0.md](docs/Impossibles-Observatory_Caderno_Tecnico_v0.1.0.md); o Documento Mestre (`RA21-DM-001`) permanece ausente localmente neste diretório.
+- Operação 100% offline, sem SQLite, histórico, comparação de espectros, orquestração de processos externos, Spring Boot, API web ou recálculo científico.

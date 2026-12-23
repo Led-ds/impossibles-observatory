@@ -1,53 +1,58 @@
-# Arquitetura — Impossibles-Observatory (IO-001)
+# Arquitetura — Impossibles-Observatory
 
-## 1. Registro de Pré-Implementação
+## 1. Registro de Documentação de Referência e Convenções
 
-Na verificação inicial do diretório `~/Documentos/workspace/Hydra21/impossibles-observatory`:
-- O diretório encontrava-se vazio, sem repositório Git inicializado.
-- **Ausência registrada:** o *Documento Mestre / Caderno Técnico v0.1.0* não estava presente localmente neste diretório. As decisões estruturais do incremento `IO-001` foram portanto alinhadas diretamente aos requisitos especificados e formalizadas nos ADRs em `docs/adr/`.
+- **Caderno Técnico (`RA21-CT-003`, v0.1.0):** presente localmente em [Impossibles-Observatory_Caderno_Tecnico_v0.1.0.md](Impossibles-Observatory_Caderno_Tecnico_v0.1.0.md) (adicionado após a entrega inicial `IO-001` e preservado sem alterações retroativas).
+- **Documento Mestre (`RA21-DM-001`, v0.1.0):** permanece indisponível localmente neste diretório.
+- **Pacote Java adotado (`com.hydra21.observatory`):** preservado conforme consolidado em `IO-001` a `IO-001.C`. A divergência frente ao nome provisório `br.com.alexsoares.impossibles` sugerido no Caderno Técnico está formalizada no [ADR-0005](adr/ADR-0005-suporte-contrato-analysis-v1-e-pacote-java.md).
 
 ## 2. Visão em Camadas
 
 O sistema adota separação estrita em quatro camadas, com dependências apontando sempre para dentro (`presentation` / `infrastructure` -> `application` -> `domain`):
 
 ```text
-+---------------------------------------------------------------+
-| presentation (JavaFX, FXML, CSS, MainController, Formatter)   |
-+-------------------------------+-------------------------------+
-                                |
-                                v
-+---------------------------------------------------------------+
-| application (LoadSpectrumUseCase, SpectrumRepository [porta]) |
-+-------------------------------+-------------------------------+
-                                |
-                                v
-+---------------------------------------------------------------+
-| domain (Spectrum, SourceKind, SpectrumValidator, Exceptions)  |
-+-------------------------------^-------------------------------+
-                                |
-+-------------------------------+-------------------------------+
-| infrastructure (JsonSpectrumRepository, SpectrumDto, Jackson) |
-+---------------------------------------------------------------+
++-------------------------------------------------------------------------+
+| presentation (JavaFX, FXML, CSS, MainController, SpectrumFormatter)     |
++------------------------------------+------------------------------------+
+                                     |
+                                     v
++-------------------------------------------------------------------------+
+| application (LoadSpectrumUseCase, LoadAnalysisPackageUseCase,           |
+|              SpectrumRepository, AnalysisPackageRepository,             |
+|              LoadedDataset)                                             |
++------------------------------------+------------------------------------+
+                                     |
+                                     v
++-------------------------------------------------------------------------+
+| domain (Spectrum, SourceKind, SpectrumValidator, AnalysisPackage,       |
+|         AnalysisPackageValidator, OperationalStatus, ScientificOutcome, |
+|         FrequencyAxisKind, SpectrumException)                           |
++------------------------------------^------------------------------------+
+                                     |
++------------------------------------+------------------------------------+
+| infrastructure (JsonSpectrumRepository, SpectrumDto,                    |
+|                 AnalysisPackageReader, SpectrumCsvParser, DTOs Jackson) |
++-------------------------------------------------------------------------+
 ```
 
-### Responsabilidades
+### Responsabilidades por Camada
 
-- **`domain`**:
-  - `Spectrum`: `record` imutável que garante as invariantes do contrato `spectrum/v1` na construção e expõe somente consultas de leitura (`pointCount`, `hasCandidate`, `minPowerDb`, `maxPowerDb`, `minOffsetHz`, `maxOffsetHz`).
-  - `SourceKind`: enum alinhado ao `SpaceGhost-Spectrum` que distingue `SYNTHETIC` (`"synthetic"` -> `"Sintético"`) de `FILE_IQ` (`"file_iq"` -> `"Arquivo I/Q processado"`, sem presumir origem astronômica real). Origens desconhecidas (incluindo `"observed"`) são rejeitadas explicitamente sem aliases silenciosos.
-  - `SpectrumValidator`: valida versão, campos obrigatórios, dimensões idênticas entre `offset_hz`, `power_db_relative` e `fft_size`, ordenação estritamente crescente de `offset_hz`, finitude de todos os números e positividade de `sample_rate_hz`, `fft_size` e `center_frequency_hz` (quando presente — mantida como `> 0` porque frequências centrais de RF físicas são estritamente positivas, devendo banda base relativa informar `null`).
-- **`application`**:
-  - `SpectrumRepository`: porta de leitura que isola o caso de uso do formato/biblioteca de serialização.
-  - `LoadSpectrumUseCase`: valida pré-condições de arquivo local (existência, arquivo regular, legibilidade) e delega ao repositório. Preparado para receber regras futuras de catálogo sem acoplar à UI.
+- **`domain`** (zero dependências de JavaFX ou Jackson):
+  - **Contrato `spectrum/v1`:** `Spectrum`, `SourceKind` (`SYNTHETIC` -> `"Sintético"`, `FILE_IQ` -> `"Arquivo I/Q processado"`), `SpectrumValidator` (`offset_hz.size() == power_db_relative.size() == fft_size`, `center_frequency_hz > 0` quando presente).
+  - **Contrato `analysis/1`:** `AnalysisPackage` e registros imutáveis de proveniência, parâmetros, referências, qualidade, candidatos, integridade de artefatos e pontos espectrais com máscara `is_valid`; `AnalysisPackageValidator` garante consistência cruzada entre manifesto, qualidade, candidatos e `spectrum.csv`.
+- **`application`** (zero dependências de JavaFX ou Jackson):
+  - Portas `SpectrumRepository` e `AnalysisPackageRepository`.
+  - Casos de uso `LoadSpectrumUseCase` (`spectrum/v1`) e `LoadAnalysisPackageUseCase` (`analysis/1`), além da união discriminada `LoadedDataset`.
 - **`infrastructure`**:
-  - `SpectrumDto` e `JsonSpectrumRepository`: leitura local via Jackson (`ACCEPT_FLOAT_AS_INT = false`) e tradução de falhas de sintaxe/I/O em `SpectrumException` com mensagens claras.
+  - `JsonSpectrumRepository`: leitura local de `spectrum/v1` via Jackson (`ACCEPT_FLOAT_AS_INT = false`).
+  - `AnalysisPackageReader` e `SpectrumCsvParser`: leitura segura de pacotes `analysis/1` com proteção contra *path traversal* e symlinks, rejeição de `.ops`/arquivos parciais, limites explícitos de leitura, cálculo de `SHA-256` e `byte_count` sobre os bytes originais em memória e parsing a partir do mesmo buffer validado.
 - **`presentation`**:
-  - `ObservatoryApp` + `main-view.fxml` + `observatory.css`: estrutura visual declarativa e estilização separadas do código Java.
-  - `MainController`: orquestra seleção de arquivo, executa `LoadSpectrumUseCase` em `javafx.concurrent.Task` (fora da UI thread), atualiza gráfico e metadados na JavaFX Application Thread e limpa integralmente a tela em caso de erro.
-  - `SpectrumFormatter`: formatação pura e testável de grandezas físicas sem acoplamento ao toolkit JavaFX.
+  - `ObservatoryApp` + `main-view.fxml` + `observatory.css`: estrutura declarativa e estilização separadas do controlador.
+  - `MainController`: disponibiliza ações explícitas **"Abrir espectro"** (`spectrum/v1`) e **"Abrir análise (analysis/1)"**, executa leitura/validação em `javafx.concurrent.Task` fora da JavaFX Application Thread com controle monotônico `activeRequestId` e cancelamento de tarefa obsoleta, limpa integralmente a tela em caso de erro e plota apenas segmentos válidos (`is_valid == true`) em `analysis/1`.
+  - `SpectrumFormatter`: formatação pura e testável das grandezas científicas e unidades explícitas.
 
 ## 3. Integridade Científica
 
-- Nenhuma rotina recalcula FFT, normaliza potência ou altera qualquer valor vindo do arquivo JSON.
-- O eixo X exibe exclusivamente `Frequência relativa (Hz)` (`offset_hz`), mantendo `center_frequency_hz` separada no painel de parâmetros quando conhecida.
-- Quando `candidate_offset_hz` está presente, a UI traça uma referência visual vertical na frequência relativa informada e rotula a marcação como preliminar, sem qualquer afirmação de confirmação de hidrogênio.
+- Nenhuma rotina recalcula FFT, PSD, linha de base ou detecção de candidatos, nem converte silenciosamente `normalized_iq_power_per_hz` (PSD linear) para `dB` ou vice-versa.
+- Eixos distinguem explicitamente frequência relativa (`offset_hz` / `relative_baseband_hz`) de frequência observada (`absolute_observed_hz`).
+- Candidatos são sempre apresentados como marcações preliminares, sem afirmação de confirmação física de hidrogênio neutro (HI 21 cm).
