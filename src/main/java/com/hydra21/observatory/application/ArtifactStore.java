@@ -4,6 +4,7 @@ import com.hydra21.observatory.domain.CatalogModels;
 
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Porta de armazenamento físico seguro de artefatos científicos em diretório local configurável.
@@ -37,10 +38,12 @@ public interface ArtifactStore {
     Path resolvePackageDirectory(String packageRelpath);
 
     /**
-     * Limpa exclusivamente diretórios temporários de staging com propriedade confirmada pela aplicação,
-     * preservando quaisquer entradas desconhecidas ou já publicadas.
+     * Reconcilia diretórios de staging e transações pendentes interrompidas cujo processo criador
+     * já foi encerrado, preservando transações ativas, entradas desconhecidas e pacotes não rastreados.
+     *
+     * @param committedPackageRelpaths conjunto de {@code package_relpath} confirmados no SQLite
      */
-    CatalogModels.RecoveryReport reconcileInterruptedStaging();
+    CatalogModels.RecoveryReport reconcileInterruptedStaging(Set<String> committedPackageRelpaths);
 
     /**
      * Representa um conjunto de arquivos gravados em staging aguardando publicação coordenada com o SQLite.
@@ -53,6 +56,11 @@ public interface ArtifactStore {
          * Publica o diretório de staging no destino definitivo sem sobrescrever artefatos existentes.
          */
         void publish();
+
+        /**
+         * Remove o marcador de transação pendente após a confirmação ({@code COMMIT}) no SQLite.
+         */
+        void confirmCommitted();
 
         /**
          * Remove apenas o diretório temporário de staging desta transação.

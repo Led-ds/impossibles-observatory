@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Serviço de aplicação responsável por importação idempotente, detecção de conflitos,
@@ -74,11 +76,16 @@ public class CatalogService {
      */
     public CatalogModels.RecoveryReport reconcileOnStartup() {
         int removedRows = catalogRepository.removeOrphanStagingRecords();
-        CatalogModels.RecoveryReport fsReport = artifactStore.reconcileInterruptedStaging();
+        Set<String> committedRelpaths = catalogRepository.listAllAnalyses().stream()
+                .map(CatalogModels.CatalogAnalysisEntry::packageRelpath)
+                .collect(Collectors.toSet());
+        CatalogModels.RecoveryReport fsReport = artifactStore.reconcileInterruptedStaging(committedRelpaths);
         return new CatalogModels.RecoveryReport(
                 removedRows,
                 fsReport.cleanedStagingDirectories(),
-                fsReport.skippedUnknownEntries()
+                fsReport.cleanedOrphanPublishedPackages(),
+                fsReport.skippedUnknownEntries(),
+                fsReport.untrackedPublishedPackages()
         );
     }
 
@@ -122,6 +129,8 @@ public class CatalogService {
                 CatalogModels.IdentityOrigin.PRODUCER,
                 Optional.of(analysisId),
                 pkg.provenance().scientificOrigin(),
+                Optional.ofNullable(pkg.provenance().ingestionModality()),
+                Optional.of(pkg.provenance().sourceSessionRef()),
                 Optional.of(pkg.operationalStatus()),
                 pkg.scientificOutcome(),
                 Optional.of(pkg.quality().scientificallyValid()),
@@ -138,6 +147,13 @@ public class CatalogService {
                 Optional.of(pkg.parameters().configSha256()),
                 Optional.of(pkg.provenance().softwareName()),
                 Optional.of(pkg.provenance().softwareVersion()),
+                Optional.of(pkg.parameters().windowName()),
+                Optional.of(pkg.parameters().estimatorVersion()),
+                Optional.of(pkg.parameters().detectorVersion()),
+                Optional.of(pkg.parameters().binSpacingHz()),
+                Optional.of(pkg.parameters().validWindows()),
+                Optional.of(pkg.references().frequencyReference()),
+                Optional.of(pkg.references().dopplerCorrection()),
                 packageRelpath
         );
 
@@ -206,6 +222,8 @@ public class CatalogService {
                 CatalogModels.IdentityOrigin.LOCAL_CONTENT_HASH,
                 Optional.empty(),
                 spectrum.sourceKind(),
+                Optional.of(spectrum.sourceKind().contractValue()),
+                Optional.empty(),
                 Optional.empty(),
                 spectrum.hasCandidate() ? ScientificOutcome.CANDIDATE : ScientificOutcome.NO_CANDIDATE,
                 Optional.empty(),
@@ -219,6 +237,13 @@ public class CatalogService {
                 Optional.empty(),
                 nowUtc,
                 validated.sha256(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
@@ -291,6 +316,7 @@ public class CatalogService {
                 staged.publish();
                 published[0] = true;
             });
+            staged.confirmCommitted();
             return new CatalogModels.ImportResult(
                     CatalogModels.ImportResult.Status.IMPORTED,
                     entry,

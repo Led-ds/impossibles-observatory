@@ -19,10 +19,12 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -31,12 +33,16 @@ import java.util.stream.Stream;
  * Repositório físico local de artefatos científicos preservados pelo catálogo.
  *
  * <p>Garante preservação bit a bit dos bytes validados, staging isolado com marcador explícito
- * de propriedade ({@value #STAGING_OWNER_MARKER}), publicação sem sobrescrita, proteção contra
- * path traversal/symlinks e reconciliação segura na inicialização.</p>
+ * de propriedade e PID ({@value #STAGING_OWNER_MARKER}), marcador de transação pendente
+ * ({@value #PENDING_TX_PREFIX}) para recuperação segura em caso de encerramento abrupto entre
+ * a publicação em {@code packages/} e o {@code COMMIT} no SQLite, proteção contra path traversal/symlinks
+ * e preservação integral de artefatos desconhecidos ou de transações ainda em andamento.</p>
  */
 public class LocalArtifactStore implements ArtifactStore {
 
     public static final String STAGING_OWNER_MARKER = ".observatory-staging-owner";
+    public static final String PENDING_TX_PREFIX = ".pending-";
+    public static final String PENDING_TX_SUFFIX = ".tx";
     private static final Pattern SAFE_SEGMENT = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
 
     private final Path artifactsRoot;
@@ -58,8 +64,10 @@ public class LocalArtifactStore implements ArtifactStore {
         ensureDirectories();
 
         String txId = "tx-" + UUID.randomUUID();
+        long currentPid = ProcessHandle.current().pid();
         Path txStagingRoot = stagingRoot.resolve(txId);
         Path payloadDir = txStagingRoot.resolve("payload");
+        Path pendingTxFile = stagingRoot.resolve(PENDING_TX_PREFIX + txId + PENDING_TX_SUFFIX);
         Path finalParentDir = packagesRoot.resolve(contractFolder);
         Path finalTargetDir = finalParentDir.resolve(analysisId);
         String finalRelpath = "packages/" + contractFolder + "/" + analysisId;
@@ -68,10 +76,11 @@ public class LocalArtifactStore implements ArtifactStore {
             Files.createDirectories(payloadDir);
             Files.createDirectories(finalParentDir);
 
-            // Marcador explícito que comprova propriedade da aplicação para limpeza segura na reconciliação.
+            // Marcador explícito com PID que comprova propriedade da aplicação e protege transações em andamento.
             Files.writeString(
                     txStagingRoot.resolve(STAGING_OWNER_MARKER),
-                    "owner=impossibles-observatory\ntx_id=" + txId + "\nanalysis_id=" + analysisId
+                    "owner=impossibles-observatory\npid=" + currentPid + "\ntx_id=" + txId
+                            + "\nanalysis_id=" + analysisId + "\ntarget_relpath=" + finalRelpath
                             + "\ncreated_at_utc=" + Instant.now() + "\n",
                     StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE_NEW,
@@ -92,7 +101,7 @@ public class LocalArtifactStore implements ArtifactStore {
             throw new SpectrumException("Falha ao gravar artefatos em staging local: " + e.getMessage(), e);
         }
 
-        return new LocalStagedPackage(txStagingRoot, payloadDir, finalTargetDir, finalRelpath);
+        return new LocalStagedPackage(txStagingRoot, payloadDir, pendingTxFile, finalTargetDir, finalRelpath, analysisId, currentPid);
     }
 
     @Override
@@ -163,33 +172,119 @@ public class LocalArtifactStore implements ArtifactStore {
     }
 
     @Override
-    public CatalogModels.RecoveryReport reconcileInterruptedStaging() {
-        if (!Files.exists(stagingRoot) || !Files.isDirectory(stagingRoot)) {
-            return new CatalogModels.RecoveryReport(0, 0, List.of());
+    public CatalogModels.RecoveryReport reconcileInterruptedStaging(Set<String> committedPackageRelpaths) {
+        Set<String> committed = committedPackageRelpaths == null ? Set.of() : committedPackageRelpaths;
+        int cleanedStaging = 0;
+        int cleanedOrphanPublished = 0;
+        List<String> skippedUnknown = new ArrayList<>();
+        List<String> untrackedPublished = new ArrayList<>();
+
+        if (Files.exists(stagingRoot) && Files.isDirectory(stagingRoot)) {
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(stagingRoot)) {
+                for (Path entry : stream) {
+                    String fileName = entry.getFileName().toString();
+                    if (Files.isSymbolicLink(entry)) {
+                        skippedUnknown.add(fileName + " (symlink ignorado)");
+                        continue;
+                    }
+
+                    // 1) Arquivos .pending-<txId>.tx registram publicações entre Files.move e COMMIT SQLite.
+                    if (Files.isRegularFile(entry) && fileName.startsWith(PENDING_TX_PREFIX) && fileName.endsWith(PENDING_TX_SUFFIX)) {
+                        Map<String, String> meta = readKeyValueMarker(entry);
+                        if (!"impossibles-observatory".equals(meta.get("owner"))) {
+                            skippedUnknown.add(fileName);
+                            continue;
+                        }
+                        if (isOwnerProcessAlive(meta.get("pid"))) {
+                            // Transação ainda em andamento em outra instância ativa — nunca interferir.
+                            continue;
+                        }
+                        String targetRelpath = meta.get("target_relpath");
+                        if (targetRelpath != null && !committed.contains(targetRelpath)) {
+                            Path orphanTarget = resolveSafeInsideArtifacts(targetRelpath);
+                            if (Files.exists(orphanTarget) && Files.isDirectory(orphanTarget) && !Files.isSymbolicLink(orphanTarget)) {
+                                deleteDirectoryQuietly(orphanTarget);
+                                cleanedOrphanPublished++;
+                            }
+                        }
+                        Files.deleteIfExists(entry);
+                        continue;
+                    }
+
+                    // 2) Subdiretórios de staging com marcador de propriedade.
+                    Path ownerMarker = entry.resolve(STAGING_OWNER_MARKER);
+                    if (Files.isDirectory(entry) && Files.isRegularFile(ownerMarker) && !Files.isSymbolicLink(ownerMarker)) {
+                        Map<String, String> meta = readKeyValueMarker(ownerMarker);
+                        if (!"impossibles-observatory".equals(meta.get("owner"))) {
+                            skippedUnknown.add(fileName);
+                            continue;
+                        }
+                        if (isOwnerProcessAlive(meta.get("pid"))) {
+                            // Staging pertence a processo ativo — preservar intacto.
+                            continue;
+                        }
+                        deleteDirectoryQuietly(entry);
+                        cleanedStaging++;
+                    } else {
+                        // Nunca remove arquivos ou pastas cuja propriedade não pôde ser confirmada.
+                        skippedUnknown.add(fileName);
+                    }
+                }
+            } catch (IOException e) {
+                throw new SpectrumException("Falha ao reconciliar diretório de staging: " + e.getMessage(), e);
+            }
         }
 
-        int cleaned = 0;
-        List<String> skipped = new ArrayList<>();
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(stagingRoot)) {
-            for (Path entry : stream) {
-                if (Files.isSymbolicLink(entry)) {
-                    skipped.add(entry.getFileName().toString() + " (symlink ignorado)");
-                    continue;
+        // 3) Detecta pacotes em packages/ sem registro COMMITTED no SQLite — relata sem remover.
+        scanUntrackedPublishedPackages(committed, untrackedPublished);
+
+        return new CatalogModels.RecoveryReport(0, cleanedStaging, cleanedOrphanPublished, skippedUnknown, untrackedPublished);
+    }
+
+    private void scanUntrackedPublishedPackages(Set<String> committed, List<String> untrackedOut) {
+        for (String contractFolder : List.of("analysis-v1", "spectrum-v1")) {
+            Path folder = packagesRoot.resolve(contractFolder);
+            if (!Files.exists(folder) || !Files.isDirectory(folder)) {
+                continue;
+            }
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(folder)) {
+                for (Path entry : stream) {
+                    String relpath = "packages/" + contractFolder + "/" + entry.getFileName();
+                    if (!committed.contains(relpath)) {
+                        untrackedOut.add(relpath);
+                    }
                 }
-                Path ownerMarker = entry.resolve(STAGING_OWNER_MARKER);
-                if (Files.isDirectory(entry) && Files.isRegularFile(ownerMarker) && !Files.isSymbolicLink(ownerMarker)) {
-                    deleteDirectoryQuietly(entry);
-                    cleaned++;
-                } else {
-                    // Nunca remove arquivos ou pastas cuja propriedade não pôde ser confirmada.
-                    skipped.add(entry.getFileName().toString());
+            } catch (IOException ignored) {
+                // Melhor esforço de diagnóstico sem afetar inicialização.
+            }
+        }
+    }
+
+    private static boolean isOwnerProcessAlive(String pidRaw) {
+        if (pidRaw == null || pidRaw.isBlank()) {
+            return false;
+        }
+        try {
+            long pid = Long.parseLong(pidRaw.trim());
+            return ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static Map<String, String> readKeyValueMarker(Path markerPath) {
+        Map<String, String> map = new HashMap<>();
+        try {
+            for (String line : Files.readAllLines(markerPath, StandardCharsets.UTF_8)) {
+                int eq = line.indexOf('=');
+                if (eq > 0 && eq < line.length() - 1) {
+                    map.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
                 }
             }
-        } catch (IOException e) {
-            throw new SpectrumException("Falha ao reconciliar diretório de staging: " + e.getMessage(), e);
+        } catch (IOException ignored) {
+            // Retorna mapa vazio; entrada será tratada como desconhecida.
         }
-
-        return new CatalogModels.RecoveryReport(0, cleaned, skipped);
+        return map;
     }
 
     private Path resolveSafeInsideArtifacts(String relativePath) {
@@ -247,14 +342,28 @@ public class LocalArtifactStore implements ArtifactStore {
     private static final class LocalStagedPackage implements StagedPackage {
         private final Path txStagingRoot;
         private final Path payloadDir;
+        private final Path pendingTxFile;
         private final Path finalTargetDir;
         private final String finalRelpath;
+        private final String analysisId;
+        private final long ownerPid;
 
-        private LocalStagedPackage(Path txStagingRoot, Path payloadDir, Path finalTargetDir, String finalRelpath) {
+        private LocalStagedPackage(
+                Path txStagingRoot,
+                Path payloadDir,
+                Path pendingTxFile,
+                Path finalTargetDir,
+                String finalRelpath,
+                String analysisId,
+                long ownerPid
+        ) {
             this.txStagingRoot = txStagingRoot;
             this.payloadDir = payloadDir;
+            this.pendingTxFile = pendingTxFile;
             this.finalTargetDir = finalTargetDir;
             this.finalRelpath = finalRelpath;
+            this.analysisId = analysisId;
+            this.ownerPid = ownerPid;
         }
 
         @Override
@@ -270,6 +379,15 @@ public class LocalArtifactStore implements ArtifactStore {
                 );
             }
             try {
+                // Grava marcador de transação pendente ANTES do move para permitir recuperação segura após SIGKILL.
+                Files.writeString(
+                        pendingTxFile,
+                        "owner=impossibles-observatory\npid=" + ownerPid + "\nanalysis_id=" + analysisId
+                                + "\ntarget_relpath=" + finalRelpath + "\npublished_at_utc=" + Instant.now() + "\n",
+                        StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE_NEW,
+                        StandardOpenOption.WRITE
+                );
                 try {
                     Files.move(payloadDir, finalTargetDir, StandardCopyOption.ATOMIC_MOVE);
                 } catch (AtomicMoveNotSupportedException fallback) {
@@ -277,19 +395,43 @@ public class LocalArtifactStore implements ArtifactStore {
                 }
                 deleteDirectoryQuietly(txStagingRoot);
             } catch (IOException e) {
+                try {
+                    Files.deleteIfExists(pendingTxFile);
+                } catch (IOException ignored) {
+                    // Melhor esforço.
+                }
                 throw new SpectrumException("Falha ao publicar artefatos no repositório local: " + e.getMessage(), e);
+            }
+        }
+
+        @Override
+        public void confirmCommitted() {
+            try {
+                Files.deleteIfExists(pendingTxFile);
+            } catch (IOException ignored) {
+                // Será limpo na próxima reconciliação de inicialização.
             }
         }
 
         @Override
         public void cleanupStaging() {
             deleteDirectoryQuietly(txStagingRoot);
+            try {
+                Files.deleteIfExists(pendingTxFile);
+            } catch (IOException ignored) {
+                // Melhor esforço.
+            }
         }
 
         @Override
         public void rollbackPublished() {
             deleteDirectoryQuietly(finalTargetDir);
             deleteDirectoryQuietly(txStagingRoot);
+            try {
+                Files.deleteIfExists(pendingTxFile);
+            } catch (IOException ignored) {
+                // Melhor esforço.
+            }
         }
     }
 }

@@ -52,6 +52,8 @@ public final class CatalogModels {
             IdentityOrigin identityOrigin,
             Optional<String> producerAnalysisId,
             SourceKind scientificOrigin,
+            Optional<String> ingestionModality,
+            Optional<String> sourceSessionRef,
             Optional<OperationalStatus> operationalStatus,
             ScientificOutcome scientificOutcome,
             Optional<Boolean> scientificallyValid,
@@ -68,6 +70,13 @@ public final class CatalogModels {
             Optional<String> configSha256,
             Optional<String> softwareName,
             Optional<String> softwareVersion,
+            Optional<String> windowName,
+            Optional<String> estimatorVersion,
+            Optional<String> detectorVersion,
+            Optional<Double> binSpacingHz,
+            Optional<Integer> validWindows,
+            Optional<String> frequencyReference,
+            Optional<String> dopplerCorrection,
             String packageRelpath
     ) {
     }
@@ -106,10 +115,13 @@ public final class CatalogModels {
     public record RecoveryReport(
             int removedStagingRecords,
             int cleanedStagingDirectories,
-            List<String> skippedUnknownEntries
+            int cleanedOrphanPublishedPackages,
+            List<String> skippedUnknownEntries,
+            List<String> untrackedPublishedPackages
     ) {
         public RecoveryReport {
             skippedUnknownEntries = skippedUnknownEntries == null ? List.of() : List.copyOf(skippedUnknownEntries);
+            untrackedPublishedPackages = untrackedPublishedPackages == null ? List.of() : List.copyOf(untrackedPublishedPackages);
         }
     }
 }

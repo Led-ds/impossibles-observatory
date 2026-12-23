@@ -33,17 +33,20 @@ public class SqliteCatalogRepository implements CatalogRepository {
         this.connectionFactory = Objects.requireNonNull(connectionFactory, "connectionFactory não pode ser nulo");
     }
 
+    private static final String ANALYSIS_SELECT_COLUMNS = """
+            analysis_id, session_id, contract_version, identity_origin, producer_analysis_id,
+            scientific_origin, ingestion_modality, source_session_ref, operational_status,
+            scientific_outcome, is_scientifically_valid, sample_rate_hz, fft_size,
+            center_frequency_hz, frequency_axis_kind, units, candidate_count,
+            created_at_utc, completed_at_utc, imported_at_utc, content_sha256, config_sha256,
+            software_name, software_version, window_name, estimator_version, detector_version,
+            bin_spacing_hz, valid_windows, frequency_reference, doppler_correction, package_relpath
+            """;
+
     @Override
     public Optional<CatalogModels.CatalogAnalysisEntry> findAnalysisById(String analysisId) {
-        String sql = """
-                SELECT analysis_id, session_id, contract_version, identity_origin, producer_analysis_id,
-                       scientific_origin, operational_status, scientific_outcome, is_scientifically_valid,
-                       sample_rate_hz, fft_size, center_frequency_hz, frequency_axis_kind, units,
-                       candidate_count, created_at_utc, completed_at_utc, imported_at_utc,
-                       content_sha256, config_sha256, software_name, software_version, package_relpath
-                FROM analysis_run
-                WHERE analysis_id = ? AND import_state = 'COMMITTED'
-                """;
+        String sql = "SELECT " + ANALYSIS_SELECT_COLUMNS
+                + " FROM analysis_run WHERE analysis_id = ? AND import_state = 'COMMITTED'";
         try (Connection conn = connectionFactory.openConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, analysisId);
@@ -88,16 +91,8 @@ public class SqliteCatalogRepository implements CatalogRepository {
 
     @Override
     public List<CatalogModels.CatalogAnalysisEntry> listAllAnalyses() {
-        String sql = """
-                SELECT analysis_id, session_id, contract_version, identity_origin, producer_analysis_id,
-                       scientific_origin, operational_status, scientific_outcome, is_scientifically_valid,
-                       sample_rate_hz, fft_size, center_frequency_hz, frequency_axis_kind, units,
-                       candidate_count, created_at_utc, completed_at_utc, imported_at_utc,
-                       content_sha256, config_sha256, software_name, software_version, package_relpath
-                FROM analysis_run
-                WHERE import_state = 'COMMITTED'
-                ORDER BY imported_at_utc DESC, analysis_id ASC
-                """;
+        String sql = "SELECT " + ANALYSIS_SELECT_COLUMNS
+                + " FROM analysis_run WHERE import_state = 'COMMITTED' ORDER BY imported_at_utc DESC, analysis_id ASC";
         List<CatalogModels.CatalogAnalysisEntry> list = new ArrayList<>();
         try (Connection conn = connectionFactory.openConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -232,12 +227,14 @@ public class SqliteCatalogRepository implements CatalogRepository {
         String sql = """
                 INSERT INTO analysis_run (
                     analysis_id, session_id, contract_version, identity_origin, producer_analysis_id,
-                    scientific_origin, operational_status, scientific_outcome, is_scientifically_valid,
-                    sample_rate_hz, fft_size, center_frequency_hz, frequency_axis_kind, units,
-                    candidate_count, created_at_utc, completed_at_utc, imported_at_utc,
-                    content_sha256, config_sha256, software_name, software_version,
+                    scientific_origin, ingestion_modality, source_session_ref, operational_status,
+                    scientific_outcome, is_scientifically_valid, sample_rate_hz, fft_size,
+                    center_frequency_hz, frequency_axis_kind, units, candidate_count,
+                    created_at_utc, completed_at_utc, imported_at_utc, content_sha256, config_sha256,
+                    software_name, software_version, window_name, estimator_version, detector_version,
+                    bin_spacing_hz, valid_windows, frequency_reference, doppler_correction,
                     package_relpath, import_state
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, entry.analysisId());
@@ -246,28 +243,37 @@ public class SqliteCatalogRepository implements CatalogRepository {
             ps.setString(4, entry.identityOrigin().name());
             setNullableString(ps, 5, entry.producerAnalysisId());
             ps.setString(6, entry.scientificOrigin().contractValue());
-            setNullableString(ps, 7, entry.operationalStatus().map(OperationalStatus::contractValue));
-            ps.setString(8, entry.scientificOutcome().contractValue());
+            setNullableString(ps, 7, entry.ingestionModality());
+            setNullableString(ps, 8, entry.sourceSessionRef());
+            setNullableString(ps, 9, entry.operationalStatus().map(OperationalStatus::contractValue));
+            ps.setString(10, entry.scientificOutcome().contractValue());
             if (entry.scientificallyValid().isPresent()) {
-                ps.setInt(9, entry.scientificallyValid().get() ? 1 : 0);
+                ps.setInt(11, entry.scientificallyValid().get() ? 1 : 0);
             } else {
-                ps.setNull(9, Types.INTEGER);
+                ps.setNull(11, Types.INTEGER);
             }
-            ps.setDouble(10, entry.sampleRateHz());
-            ps.setInt(11, entry.fftSize());
-            setNullableDouble(ps, 12, entry.centerFrequencyHz());
-            ps.setString(13, entry.frequencyAxisKind().contractValue());
-            ps.setString(14, entry.units());
-            ps.setInt(15, entry.candidateCount());
-            setNullableString(ps, 16, entry.createdAtUtc());
-            setNullableString(ps, 17, entry.completedAtUtc());
-            ps.setString(18, entry.importedAtUtc());
-            ps.setString(19, entry.contentSha256());
-            setNullableString(ps, 20, entry.configSha256());
-            setNullableString(ps, 21, entry.softwareName());
-            setNullableString(ps, 22, entry.softwareVersion());
-            ps.setString(23, entry.packageRelpath());
-            ps.setString(24, importState);
+            ps.setDouble(12, entry.sampleRateHz());
+            ps.setInt(13, entry.fftSize());
+            setNullableDouble(ps, 14, entry.centerFrequencyHz());
+            ps.setString(15, entry.frequencyAxisKind().contractValue());
+            ps.setString(16, entry.units());
+            ps.setInt(17, entry.candidateCount());
+            setNullableString(ps, 18, entry.createdAtUtc());
+            setNullableString(ps, 19, entry.completedAtUtc());
+            ps.setString(20, entry.importedAtUtc());
+            ps.setString(21, entry.contentSha256());
+            setNullableString(ps, 22, entry.configSha256());
+            setNullableString(ps, 23, entry.softwareName());
+            setNullableString(ps, 24, entry.softwareVersion());
+            setNullableString(ps, 25, entry.windowName());
+            setNullableString(ps, 26, entry.estimatorVersion());
+            setNullableString(ps, 27, entry.detectorVersion());
+            setNullableDouble(ps, 28, entry.binSpacingHz());
+            setNullableInt(ps, 29, entry.validWindows());
+            setNullableString(ps, 30, entry.frequencyReference());
+            setNullableString(ps, 31, entry.dopplerCorrection());
+            ps.setString(32, entry.packageRelpath());
+            ps.setString(33, importState);
             ps.executeUpdate();
         }
     }
@@ -313,6 +319,8 @@ public class SqliteCatalogRepository implements CatalogRepository {
                 CatalogModels.IdentityOrigin.valueOf(rs.getString("identity_origin")),
                 Optional.ofNullable(rs.getString("producer_analysis_id")),
                 SourceKind.fromContractValue(rs.getString("scientific_origin")),
+                Optional.ofNullable(rs.getString("ingestion_modality")),
+                Optional.ofNullable(rs.getString("source_session_ref")),
                 opRaw == null ? Optional.empty() : Optional.of(OperationalStatus.fromContractValue(opRaw)),
                 ScientificOutcome.fromContractValue(rs.getString("scientific_outcome")),
                 validOpt,
@@ -329,8 +337,28 @@ public class SqliteCatalogRepository implements CatalogRepository {
                 Optional.ofNullable(rs.getString("config_sha256")),
                 Optional.ofNullable(rs.getString("software_name")),
                 Optional.ofNullable(rs.getString("software_version")),
+                Optional.ofNullable(rs.getString("window_name")),
+                Optional.ofNullable(rs.getString("estimator_version")),
+                Optional.ofNullable(rs.getString("detector_version")),
+                getNullableDouble(rs, "bin_spacing_hz"),
+                getNullableInt(rs, "valid_windows"),
+                Optional.ofNullable(rs.getString("frequency_reference")),
+                Optional.ofNullable(rs.getString("doppler_correction")),
                 rs.getString("package_relpath")
         );
+    }
+
+    private static void setNullableInt(PreparedStatement ps, int index, Optional<Integer> value) throws SQLException {
+        if (value != null && value.isPresent()) {
+            ps.setInt(index, value.get());
+        } else {
+            ps.setNull(index, Types.INTEGER);
+        }
+    }
+
+    private static Optional<Integer> getNullableInt(ResultSet rs, String column) throws SQLException {
+        int value = rs.getInt(column);
+        return rs.wasNull() ? Optional.empty() : Optional.of(value);
     }
 
     private static void setNullableString(PreparedStatement ps, int index, Optional<String> value) throws SQLException {

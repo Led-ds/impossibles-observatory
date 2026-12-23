@@ -61,7 +61,7 @@ class CatalogPersistenceTest {
         SqliteConnectionFactory factory = new SqliteConnectionFactory(dbPath);
         SqliteSchemaMigrator migrator = new SqliteSchemaMigrator(factory);
 
-        assertEquals(1, migrator.migrate(), "Primeira execução deve aplicar V001");
+        assertEquals(2, migrator.migrate(), "Primeira execução deve aplicar V001 e V002");
         assertEquals(0, migrator.migrate(), "Reexecução deve ser idempotente");
         assertTrue(Files.isRegularFile(dbPath));
 
@@ -264,6 +264,11 @@ class CatalogPersistenceTest {
                     }
 
                     @Override
+                    public void confirmCommitted() {
+                        delegate.confirmCommitted();
+                    }
+
+                    @Override
                     public void cleanupStaging() {
                         delegate.cleanupStaging();
                     }
@@ -286,8 +291,8 @@ class CatalogPersistenceTest {
             }
 
             @Override
-            public CatalogModels.RecoveryReport reconcileInterruptedStaging() {
-                return realStoreA.reconcileInterruptedStaging();
+            public CatalogModels.RecoveryReport reconcileInterruptedStaging(java.util.Set<String> committedPackageRelpaths) {
+                return realStoreA.reconcileInterruptedStaging(committedPackageRelpaths);
             }
         };
 
