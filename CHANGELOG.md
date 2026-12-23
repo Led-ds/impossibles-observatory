@@ -2,6 +2,11 @@
 
 Todas as entregas relevantes comprovadas deste projeto são registradas neste arquivo.
 
+## [0.6.0-IO-005-IO-006] — 2026-12-23
+### Adicionado
+- **IO-005 (Orquestração Local):** migração `V003__create_process_job.sql`, `JobCoordinator`, `ProcessRunnerPort`, `LocalProcessAdapter` (`ProcessBuilder` sem shell, drenagem dupla sem deadlock, limite de log, timeout e cancelamento cooperativo `SIGTERM`), `SqliteProcessJobRepository`, `PropertiesModuleConfigStore`, `ADR-0008` e aba **Operações & Jobs** na interface JavaFX.
+- **IO-006 (Homologação Integrada):** validação ponta a ponta real **Herculoids-Capture (C++) → SpaceGhost-Spectrum (Python) → Impossibles-Observatory (Java)** cobrindo controle positivo, controle negativo, resultado inconclusivo, reprocessamento, comparação, backup/restauração consistente e geração de imagem local Linux via `jpackage 21.0.12` ([docs/homologation-IO-006.md](docs/homologation-IO-006.md)).
+
 ## [0.5.0-IO-004] — 2026-12-23
 ### Adicionado
 - Comparação documental e visual lado a lado (A × B) de duas análises do catálogo (`SpectrumComparisonService`, `ComparisonModels` e aba `Comparação Lado a Lado (A × B)` na interface JavaFX), sem sobreposição e sem recálculo/normalização/interpolação.

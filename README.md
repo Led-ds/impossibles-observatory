@@ -2,7 +2,7 @@
 
 Instrumento científico desktop offline do ecossistema **Hydra21** para abertura, validação de integridade e inspeção visual de espectros locais produzidos pelo **SpaceGhost-Spectrum**.
 
-> **Entregas concluídas:** `IO-001` (visualizador desktop), `IO-001.V` (homologação inicial), `IO-001.C` (harmonização `spectrum/v1`), `IO-002.A` (Git local + contrato `analysis/1`), `IO-002.B` (catálogo persistente SQLite + hardening `V002`), `IO-003` (histórico filtrado/paginado com detalhes de integridade) e `IO-004` (comparação documental lado a lado A × B). Orquestração de módulos (`IO-005`) e homologação integrada (`IO-006`) ficam para o próximo bloco.
+> **Entregas concluídas (MVP de Software Completo):** `IO-001` (visualizador desktop), `IO-001.V` (homologação inicial), `IO-001.C` (harmonização `spectrum/v1`), `IO-002.A` (Git local + contrato `analysis/1`), `IO-002.B` (catálogo SQLite + hardening `V002`), `IO-003` (histórico filtrado/paginado), `IO-004` (comparação lado a lado A × B), `IO-005` (orquestração local C++/Python + `V003`) e `IO-006` (homologação integrada E2E + validação `jpackage` Linux).
 
 ## Stack e Versões Verificadas
 
