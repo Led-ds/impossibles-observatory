@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hydra21.local/schemas/spectrum-v1.schema.json",
+  "title": "Hydra21 Spectrum v1 (Contrato Harmonizado com SpaceGhost-Spectrum)",
+  "description": "Contrato JSON provisório harmonizado entre SpaceGhost-Spectrum (Python) e Impossibles-Observatory (JavaFX) para intercâmbio offline de espectros derivados.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "session_id",
+    "source_kind",
+    "sample_rate_hz",
+    "fft_size",
+    "offset_hz",
+    "power_db_relative",
+    "candidate_offset_hz",
+    "center_frequency_hz"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "spectrum/v1",
+      "description": "Versão exata do contrato de espectro."
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identificador único da sessão ou execução experimental."
+    },
+    "source_kind": {
+      "type": "string",
+      "enum": ["synthetic", "file_iq"],
+      "description": "Origem declarada dos dados: 'synthetic' (simulado/SG-001) ou 'file_iq' (arquivo I/Q processado/SG-002, sem presumir origem astronômica real)."
+    },
+    "sample_rate_hz": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Taxa de amostragem em Hz (número finito positivo)."
+    },
+    "fft_size": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Tamanho da FFT em bins (inteiro positivo). Deve coincidir com o comprimento de offset_hz e power_db_relative."
+    },
+    "offset_hz": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number"
+      },
+      "description": "Lista estritamente crescente de frequências relativas ao centro em Hz, com comprimento igual a fft_size (não confundir com frequência absoluta)."
+    },
+    "power_db_relative": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number"
+      },
+      "description": "Lista de comprimento igual a fft_size contendo potência em dB relativos à mediana espectral linear (não é dBm)."
+    },
+    "candidate_offset_hz": {
+      "type": ["number", "null"],
+      "description": "Frequência relativa (Hz) de um candidato espectral, ou null quando não há candidato."
+    },
+    "center_frequency_hz": {
+      "type": ["number", "null"],
+      "exclusiveMinimum": 0,
+      "description": "Frequência central absoluta de RF em Hz quando conhecida (estritamente positiva), ou null em banda base relativa."
+    }
+  },
+  "additionalProperties": false
+}
